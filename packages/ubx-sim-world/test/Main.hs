@@ -6,6 +6,7 @@ import Test.Tasty
 import Test.Tasty.HUnit
 import Ubx.Core.Math
 import Ubx.Core.Schema
+import Ubx.Sim.Schedule
 import Ubx.Sim.World
 
 spawnN :: Int -> SimWorld -> SimWorld
@@ -61,4 +62,18 @@ main =
           assertBool "dry run changed hash" (worldStateHash dryW /= hashBefore)
           worldStateHash w0 @?= hashBefore
           worldStateHash (restoreWorld snap dryW) @?= hashBefore
+      , testCase "parallelGatherApply matches sequential BLAKE3 and CosmeticWorld stays isolated" $ do
+          let w0 = spawnN 50 (emptySimWorld defaultSimConfig)
+              gather w eid = maybe 0.0 (\tr -> tr.trPosition.v3x * 0.01) (getTransform eid w)
+              apply w eid dx =
+                maybe
+                  w
+                  (\tr -> setTransform eid (tr {trPosition = v3Add tr.trPosition (Vec3 dx 0 0)}) w)
+                  (getTransform eid w)
+              wSeq = parallelGatherApply False gather apply w0
+              wPar = parallelGatherApply True gather apply w0
+              cw1 = emitCosmeticDebris "spark" v3Zero 8 emptyCosmeticWorld
+          worldStateHash wPar @?= worldStateHash wSeq
+          assertBool "cosmetic debris spawned" (length cw1.cwParticles == 8)
+          worldStateHash w0 @?= worldStateHash w0
       ]

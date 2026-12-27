@@ -5,6 +5,9 @@
 > **핵심 설계 대원칙: 이중 닫힌 루프 (Dual Closed-Loop)**
 > AI 에이전트가 코드와 리소스를 추측으로 생성하지 않도록, **① 공용 리소스 제작·쿠킹·시각화 루프(`ubuntunux_asset_manager`의 `forge_cli` / `blender_addon_v2` / `Data Atlas`)**와 **② 결정론적 Haskell 시뮬레이션·렌더링 실행 루프(`ubx-cli` / `HotReloadBridge` / `AutoCookWatcher`)** 양쪽에서 **정량 지표(JSON) + 시각/청각 산출물 + 롤백 안전장치**를 즉시 되돌려받도록 설계합니다.
 
+> [!NOTE]
+> 구현 현황(2026-12-28 감사): `RenderGraph`·`Skinning`·`SpriteFlipbook`·2-Frame 렌더 링(현재 STM 리스트, `Vector.Storable.Mutable` 미적용)·오디오 출력·`Studio` 튜닝 반영은 라이브러리 수준이며, 실행 경로 통합은 [IMPLEMENTATION_PLAN.md](IMPLEMENTATION_PLAN.md) Phase 7에서 진행합니다.
+
 ---
 
 ## 1. 전체 3-Project 통합 아키텍처
@@ -80,7 +83,7 @@ Rust에서 `clippy.toml`과 코딩 규율로 유지하던 핵심 제약이 Haske
 ### 3.2 GHC 버전 우선 시도 및 단계적 폴백 전략
 | 우선순위 | 버전 | 역할 및 전환 기준 |
 | :---: | :--- | :--- |
-| **1순위 (확정)** | **`GHC 9.14.2`** (`base-4.22`, latest) | **검증 완료 (`allow-newer: 0`).** `vulkan-3.27`, `aeson-2.3.3.0`, `sdl2-2.5.6.1`, `JuicyPixels-3.3.10`, `lens-5.3.6`, `linear-1.23.3`, `tasty-1.5.5` 무수정 빌드 및 `cabal.project.freeze` 잠금 완료 (`fourmolu 0.21.1.0`, `HLint v3.10`). *(참고: `hlint 3.10`의 `ghc-lib-parser 9.12` 호환을 위해 Layer 2 `Vk/{Context,Pipeline}.hs`는 `-Wno-pattern-namespace-specifier`와 `pattern` 임포트 사용)* |
+| **1순위 (확정)** | **`GHC 9.14.2`** (`base-4.22`, latest) | **Phase 0~6 전 구간 검증 완료 (`allow-newer: 0`).** `vulkan-3.27`, `aeson-2.3.3.0`, `sdl2-2.5.6.1`, `JuicyPixels-3.3.10`, `crypton-2.3.6`, `tls-2.7.x`, `fsnotify-0.4.1`, `network`, `freetype2`, `libvorbis` 무수정 빌드 및 `cabal.project.freeze` 잠금 완료 (`fourmolu 0.21.1.0`, `HLint v3.10`). *(참고: `hlint 3.10`의 `ghc-lib-parser 9.12` 호환을 위해 Layer 2 `Vk/{Context,Pipeline}.hs`는 `-Wno-pattern-namespace-specifier`와 `pattern` 임포트 사용)* |
 | **2순위 (폴백)** | **`GHC 9.12.5`** (`base-4.21`, `GHC2024`) | `9.14.2`에서 생태계 호환성 이슈 발생 시 즉시 전환. 패치 릴리스가 성숙해 안정성·크로스 툴체인 호환성 우수 |
 | **3순위 (폴백)** | **`GHC 9.10.3`** (`base-4.20`, `recommended`) | `9.12.5`에서도 제3자 바인딩 또는 HLS(`2.14`) 제약이 발생할 경우 최후 안정 고정선 |
 

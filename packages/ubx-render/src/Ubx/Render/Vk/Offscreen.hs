@@ -6,6 +6,7 @@ module Ubx.Render.Vk.Offscreen
   , createOffscreenRenderer
   , destroyOffscreenRenderer
   , renderOffscreenFrame
+  , renderOffscreenFrameRgba
   , recordScenePass
   , uploadCameraUniform
   )
@@ -319,7 +320,11 @@ drawOne cmd pipe idxCount d = do
   Vk.cmdDrawIndexed cmd idxCount 1 0 0 0
 
 renderOffscreenFrame :: VkOffscreenRenderer -> RenderFramePacket -> IO OffscreenFrameResult
-renderOffscreenFrame r packet = do
+renderOffscreenFrame r packet = fst <$> renderOffscreenFrameRgba r packet
+
+renderOffscreenFrameRgba ::
+  VkOffscreenRenderer -> RenderFramePacket -> IO (OffscreenFrameResult, VS.Vector Word8)
+renderOffscreenFrameRgba r packet = do
   let ctx = r.vorCtx
   uploadCameraUniform ctx r.vorCameraUbo packet.rfpCamera r.vorWidth r.vorHeight
   let alloc :: Vk.CommandBufferAllocateInfo
@@ -430,7 +435,7 @@ renderOffscreenFrame r packet = do
           , ortShaderSource = r.vorShaderSource
           , ortBboxes = bboxes
           }
-  pure (OffscreenFrameResult png tel)
+  pure (OffscreenFrameResult png tel, pixels)
  where
   peekElemOffWord8 :: Ptr Word8 -> Int -> IO Word8
   peekElemOffWord8 = peekElemOff

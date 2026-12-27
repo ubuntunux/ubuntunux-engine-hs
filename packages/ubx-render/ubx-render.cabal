@@ -9,6 +9,11 @@ flag native-window
   default: True
   manual: True
 
+flag freetype-font
+  description: Enable FreeType2 memory-loaded Korean TTF/TTC 4x font atlas
+  default: True
+  manual: True
+
 common warnings
   default-language: GHC2021
   default-extensions:
@@ -29,8 +34,15 @@ library
   exposed-modules:
     Ubx.Render
     Ubx.Render.Capture
+    Ubx.Render.Filmstrip
+    Ubx.Render.Font
+    Ubx.Render.LookDevPostFx
     Ubx.Render.MeshAssets
+    Ubx.Render.RenderGraph
     Ubx.Render.Shaders
+    Ubx.Render.Skinning
+    Ubx.Render.SpriteFlipbook
+    Ubx.Render.Turnaround
     Ubx.Render.Types
     Ubx.Render.Vk.Context
     Ubx.Render.Vk.Offscreen
@@ -57,3 +69,21 @@ library
     cpp-options: -DUBX_NATIVE_WINDOW
     build-depends:
       sdl2 >= 2.5.4
+  if flag(freetype-font)
+    c-sources: cbits/ubx_ft_shim.c
+    cpp-options: -DUBX_FREETYPE_FONT
+    pkgconfig-depends: freetype2
+
+test-suite ubx-render-test
+  import: warnings
+  type: exitcode-stdio-1.0
+  hs-source-dirs: test
+  main-is: Main.hs
+  build-depends:
+    base >= 4.18 && < 5,
+    containers >= 0.6,
+    tasty >= 1.4,
+    tasty-hunit >= 0.10,
+    ubx-core-math,
+    ubx-render,
+    vector >= 0.13

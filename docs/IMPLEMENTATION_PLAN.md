@@ -11,6 +11,7 @@
 - **항상 초록불(Always-Green):** 코드 구현 착수 이후 모든 단계는 `fourmolu --mode check packages`, `hlint packages`, `cabal test all --enable-tests --ghc-options="-Wall -Werror"` 경고/실패 `0건`, 전 `.hs` 파일 `≤ 600 LOC`를 만족해야 합니다.
 - **크로스-엔진 에셋 무변환 호환:** 모든 에셋·`game_data`·`asset_layer.json`은 `ubuntunux_asset_manager/spec/ASSET_FORMAT_SPEC.md`를 따르며, Rust `ubuntunux-engine`에서도 그대로 로드·렌더링되어야 합니다.
 - **양쪽 문서 동시 갱신:** 각 Phase 완료 시 본 문서/`ARCHITECTURE.md`/`README.md`와 호스트 게임 `dino-lancer-v` 문서를 함께 갱신합니다.
+- **측정 정직성:** 실측 표기는 실행 경로에서 계산된 값만 허용하며, 고정값·합성 입력은 명시한다.
 
 ```mermaid
 flowchart LR
@@ -23,6 +24,7 @@ flowchart LR
     P3 --> P4
     P4 --> P5["Phase 5: UiCore, Korean Font, 3D Audio, Watchdog"]
     P5 --> P6["Phase 6: studio_web WS, game-next & Cross-Engine"]
+    P6 --> P7["Phase 7: 게임 통합 & 실측 정직화"]
 ```
 
 ---
@@ -59,48 +61,62 @@ flowchart LR
   - `ubx-cli offscreen-shot`: `640×360`, `1 draw / 12 tris`, `0.044 ms` (`NVIDIA GeForce RTX 4080 SUPER`), `forge_cli_cooked_spirv`, **VVL `0/0`**.
   - 호스트 게임 `dino-lancer-v` 통합 검증(`./run_test.sh --profile full --static`) **13/13 PASS**, `dlv-app` headless/windowed 5단계 안전 종료 & **VVL `0/0`**.
 
-### Phase 1 (`1-A` / `1-B` / `1-C`): 레이어 `AssetDb` · 보안 VFS/4-Lane · `Data Atlas` · 핫리로드
-- **1-A (`AssetDb` & 보안 VFS):** 병렬 `BLAKE3` 스캐너, 역참조 DAG(`--impact`), `crypton` Ed25519 서명, `allowed_overrides` 엄격 검사(`ubx-cli asset-layers --strict`), 서명 `UBPK` v1 패커/프로바이더, `L3DiskCache`(순수 Haskell LZ4/Zstd + 핀 LRU/LFU), 순수 Haskell `tls >= 2.0` TLS 1.3 전용 CDN 캐시, STM `FourLaneLoader` + Placeholder 원자적 스왑.
-- **1-B (쿠킹 브릿지 & MCP):** `ubx-pipeline`에서 `forge_cli` (`cook-tex`, `cook-audio`, `cook-shd`, `mcp-asset` 8도구) 및 `sc_pipeline.py bank`/`audit_audio.py` (`ADR-013`) 연동 확인.
-- **1-C (시각화 & 핫리로드):** `ubuntunux_asset_manager/tools/visualize_data.py` 연동 `ubx-cli atlas`, `fsnotify` 기반 `< 300ms` `AutoCookWatcher`(`--watch-layers`) + 무중단 텍스처/셰이더/데이터 핫리로드, `3×4` `TemporalFilmstrip` (`wireframe_bbox`/`entity_id_mask`/`depth`/`lit` AOV).
-- **Exit Gate:** `StoneAge/resources` 읽기 전용 1만+ 파일 고속 스캔, TLS 1.3 변조/압축폭탄 차단 테스트 통과, `asset-layers --strict` 깨진 참조 `0` / 비허용 덮어쓰기 `0`, 핫리로드 `< 300ms`, `3×4` 필름스트립 시각 확인(VVL `0/0`).
+### Phase 1 (`1-A` / `1-B` / `1-C`): 레이어 `AssetDb` · 보안 VFS/4-Lane · `Data Atlas` · 핫리로드 (**완료 (앱 핫리로드 반영 제외)**)
+- **구현 완료:** `ubx-runtime` (`Lz4`, `SecurityCache`/`L3DiskCache`/`TLS 1.3`/`Ed25519`, `FourLane`, `Watcher`), `ubx-pipeline` (`AssetDb`/DAG/Ed25519/Rollback, `UbpkPack`, `ForgeBridge`), `ubx-render` (`Filmstrip` `4×3` AOV), `ubx-cli {asset-db-scan, pack-ubpk, watch-smoke, atlas}`.
+- **Exit Gate (실측):** `ubx-runtime-test` 6/6, `ubx-pipeline-test` 4/4 PASS, `StoneAge/resources` 500파일 읽기 전용 `BLAKE3` 스캔, `TLS 1.3` 정책 검증·LZ4 폭탄·Ed25519 변조 차단 PASS, `watch-smoke` fsnotify 감지 `0.284 ms`, `4×3` 필름스트립 `0.0164 ms`/VVL `0/0`.
+- **미달 / 이관:** 실행 앱 에셋 재업로드 미구현(`dlv-app` 핫리로드 세대 `0`, → 7-E). `TLS 1.3`은 정책·파라미터 검증만 수행(실 네트워크 스트리밍 미구현 → 7-G).
 
-### Phase 2: 순수 CPU `ubx-sim-kits` · `Local`/`Input Hold` 카메라 리그 · 시간 여행 디버거
-- **패키지:** `ubx-sim-world` 확장(8페이즈 `SimPlugin`/`SimSchedule`, `BehaviorRegistry`, 세대 캐시 `TuningParam a`, `RelationTable`, `CosmeticWorld`, `parallelGatherApply`), `ubx-sim-kits`.
-- **핵심 구현:**
-  - `Spatial` (`.hfield` Hole Mask, `CollisionBvh`, `ChunkCoord`, `WorldCellStreamer` 바닥 안전 락).
-  - `Physics` (순수 Haskell 결정론적 복합 콜리전, CCD, 60틱 본-캡슐 히트박스 리와인드, 적응형 12-iter PBD 래그돌 — `C FFI 0%`).
-  - `Navigation` (`NavGrid`, A*, `NAV_ISLAND_DETECTED`, `FlowField`, Boids).
-  - `Motor` (6-DoF 쿼터니언, 코요테/선입력, `SpringArmCamera`, **호스트 게임 검증 요구 반영: 시네마틱 컷 급전환 대응 `Local` 기체 기준 제어 및 `0.4~0.6s Input Hold` 방향 벡터 캐싱 리그**).
-  - `AgentAi` 6대 모듈(`Dna`, `Synapse`/`LTP`, `SelfMonitor`, `Volition`, `Utility`/`PlayPattern`/`Wardrobe`, `Mind`/`Storylet`/`Somatic`).
-  - `ScenarioCoop` (타임라인 트랙 및 다자간 협동 입력 슬롯), `ReplayDebug` (1틱 컴포넌트 Diff), `PlaytestEval` (4종 `PersonaPlaytestBot`, `ImpactSync`, `LocomotionFeel`, `FunProxyReport`).
-- **Exit Gate:** `50 NPC × 100,000틱` 병렬/순차 `BLAKE3` 100% 일치, 카메라 급전환 직후 `LocomotionFeel` 방향 이탈 스파이크 `0건`, `ImpactSync ≤ 16.67ms`, 의도 주입 버그 1틱 정확 격리(`bug_isolated_exact_tick: true`).
+### Phase 2: 순수 CPU `ubx-sim-kits` · `Local`/`Input Hold` 카메라 리그 · 시간 여행 디버거 (**부분 완료(라이브러리 수준)**)
+- **구현 완료:** `ubx-sim-world` (`Ubx.Sim.Schedule`: 8페이즈 `SimPhase`, `SimPlugin`, `BehaviorRegistry`, 세대 캐시 `TuningParam`, `RelationTable`, `CosmeticWorld`, `parallelGatherApply`), `ubx-sim-kits` 8모듈(`Spatial`, `Physics`, `Navigation`, `Motor`/`CameraCutInputHold`, `AgentAi`, `ScenarioCoop`, `ReplayDebug`, `PlaytestEval`), `ubx-cli parallel-sim`.
+- **Exit Gate (확인됨):** `ubx-sim-world-test` 3/3, `ubx-sim-kits-test` 6/6 PASS, `50×1,000틱` 병렬/순차 `BLAKE3` 일치(`af81fdab...`), `Input Hold` 단위 로직(컷 이탈 `0`).
+- **미달 / 이관:** `PlaytestEval`의 페르소나 결과·`ImpactSync`는 고정값, `ReplayDebug` CLI는 합성 문자열 타임라인 비교, `sim-balance`는 합성 난수 공식, 물리·내비·래그돌 게임 미연결 → 7-A, 7-D.
 
-### Phase 3: 선언형 `RenderGraph` · 특촬/클린 `LookDevPostFx` · Zero-Pop LOD · 65-Bone 소켓
-- **핵심 구현:**
-  - 11개 `RenderFeature` 선언형 `RenderGraph`(서브-ms 컴파일, 자동 `Synchronization2` 배리어, Transient 앨리어싱, 토글 시 패스 컬링), `L1VramPool`, 공용 13모듈 셰이더 스위트(8 Slang + 5 GLSL) 연동.
-  - `SSE ±10%` + `STBN` 디더 + `CDLOD`, `Cook3d`(`LOD0..3`/`HLOD`/Octahedral Impostor), 65-Bone 스키닝/MasterPose/동적 본 소켓, `SSIM` 계측기.
-  - **호스트 게임 검증 요구 반영:**
-    - `Sprite2d` 내 **12~15fps 시간 양자화 플립북 VFX** 지원(게임플레이 60fps와 완전 분리).
-    - `LookDevPostFxSettings` Additive 파라미터 확장: **`필름/특촬 모드`(4000K 할로겐 색온도·할레이션·35mm 필름 그레인·틸트시프트 DoF·플래시 감소 클램프)** ↔ **`클린 3D 미니어처 모드`** 실시간 토글.
-- **Exit Gate:** 13모듈 리플렉션 진단 `0건`, 반복 골든 `SSIM = 1.0000`, 필름/클린 토글 및 소켓 스왑 `SSIM` 변화 실측, **VVL `0/0`**.
+### Phase 3: 선언형 `RenderGraph` · 특촬/클린 `LookDevPostFx` · Zero-Pop LOD · 65-Bone 소켓 (**부분 완료(라이브러리 수준)**)
+- **구현 완료:** `ubx-render` (`RenderGraph` 11피처/자동 배리어/`L1VramPool`/`SSE ±10%` `ZeroPopLod`, `Skinning` 65-Bone/소켓, `SpriteFlipbook` 12~15fps 양자화, `LookDevPostFx` 필름↔클린/Wang 해시 그레인/플래시 클램프/`SSIM`), `ubx-cli cook-shd-suite`.
+- **Exit Gate (확인됨):** `ubx-render-test` 5/5 PASS, `13` `.reflect.json` 진단 `0건`, CPU 포스트FX `SSIM` 실측(`golden_ssim: 1.0`, `film_vs_clean_ssim: 0.974~0.975`, `socket_swap_ssim: 0.977~0.988`), 유기적 35mm 그레인 시각 확인, **VVL `0/0`**.
+- **미달 / 이관:** `RenderGraph.compileRenderGraph`는 Vulkan 실행 미연결(실제 패스는 `static_pbr` 1개, aliasing 수는 `length active - 3` 임의 공식), `Skinning`은 소켓 변환 계산만, `SpriteFlipbook`은 양자화 함수만, 포스트FX는 CPU 오프스크린 전용 → 7-A, 7-C, 7-G.
 
-### Phase 4: Blender 5.3.1(`blender_addon_v2`) 연동 · `ingest-raw` · `LiveLink`
-- **핵심 구현:** `ubx-cli ingest-raw` (정규화 + 4방향 `1.75m` 턴어라운드 시트 PNG), `Ubx.Runtime.LiveLink` TCP NDJSON 서버(`object_transform_update`, `light_update`, `fx_param_update`, `asset_exported` 실시간 반영).
-- **Exit Gate:** 4방향 턴어라운드 PNG 시각 확인(VVL `0/0`), Live-Link 왕복 수 ms 이내, 호스트 게임 정식 5종 에셋 및 SC NRT `.bank` `audit_audio.py` PASS.
+### Phase 4: Blender 5.3.1(`blender_addon_v2`) 연동 · `ingest-raw` · `LiveLink` (**완료(에셋 제작·LiveLink 서버) / 게임 반영 미완**)
+- **구현 완료:** `ubx-cli ingest-raw` (4방향 `1.75m` 턴어라운드 시트 PNG), `Ubx.Runtime.LiveLink` TCP NDJSON 서버(`object_transform_update`, `light_update`, `fx_param_update`, `asset_exported`), **`Ubx.Core.Schema.Gltf` 멀티-primitive 병합 수정**.
+- **Exit Gate (확인됨):** `42/42` 단위 테스트, `27/27` 러너 PASS, `75 .hs`/`10,395 LOC`(최대 `518 LOC`), 4방향 턴어라운드 PNG 시각 확인(`0.012 ms`, **VVL `0/0`**), Live-Link 4메시지 왕복, Rust `engine_cli --strict` `entry_count: 60`/깨진 참조 `0`, `audit_audio.py` `banks=4 failed=0`.
+- **미달 / 이관:** 단일 메시 렌더러(`Vk/Offscreen.hs` VB/IB 1개)로 멀티 메시 씬 미지원, `.scene`/`.hfield`/`.scenario`/`.fx`/`.model` 런타임 소비 코드 없음, LiveLink 메시지 씬 반영 없음 → 7-B, 7-E.
 
-### Phase 5: `UiCore` · 한글 TTF 아틀라스 · 3D 공간 오디오 · 2-Frame Ring · 4-Lane 스트레스 & 워치독
-- **핵심 구현:**
-  - `UiCore` (2-Pass 레이아웃, 둥근 부모 `ClipMask`, 9-Slice, 게임패드/마우스 포커스, `queryUiTree`).
-  - FreeType2(`FT_New_Memory_Face`, `flag freetype-font`) 한글 TTF 4× 슈퍼샘플 + S-커브 LUT 동적 폰트 아틀라스.
-  - 순수 Haskell 3D 공간 오디오 믹서 + `libvorbis`(`flag system-vorbis`) `.bank`/`.ogg` VFS 디코더 + 무전 밴드패스 필터 옵션.
-  - STM `TwoFrameRenderRing` + Dedicated Transfer Queue, UDP `(Tick, PlayerId, InputFrame)` 롤백 어댑터(최대 3인 Co-op 대응) & 보안 업로드 검증기, `PlaytestWatchdog`.
-- **Exit Gate:** 4-Lane 스트레스(`floor_falls: 0`, `transfer_stall_ms: 0.0`, `ram_backpressure_violations: 0`), UDP 롤백 트리거 성공, 한글 UI 시각 확인, 실행 앱 `60+ fps`(Non-Moving GC 스파이크 억제) 및 **VVL `0/0`**.
+### Phase 5: `UiCore` · 한글 TTF 아틀라스 · 3D 공간 오디오 · 2-Frame Ring · 4-Lane 스트레스 & 워치독 (**부분 완료(라이브러리 수준)**)
+- **구현 완료:** `Ubx.Sim.Kits.UiCore`(2-Pass/둥근 `ClipMask`/9-Slice/포커스/`queryUiTree`), `Ubx.Render.Font` + `cbits/ubx_ft_shim.c`(`flag freetype-font`, `FT_New_Memory_Face` 4× S-커브 LUT), `Ubx.Runtime.Audio` + `cbits/ubx_vorbis_shim.c`(`flag system-vorbis`, 3D 패닝/1970s 무전 필터), `Ubx.Runtime.{RenderRing, NetRollback, Watchdog}`.
+- **Exit Gate (확인됨):** `47/47` 단위 테스트, `28/28` 러너 PASS, `freetype2_memory_4x_scurve`(`59` 글리프), `libvorbis` `12,352`샘플(`44100 Hz`), 한글 UI/CRT 합성 PNG(CLI 오프스크린) 시각 확인, UDP 3인 루프백 롤백 `tick 114`/오버사이즈·잘못된 플레이어 차단, `dlv-app --mode windowed` 30프레임 5단계 안전 종료(`OutcomeOngoing`), **VVL `0/0`**.
+- **미달 / 이관:** 워치독 fps/프레임 시간/`floor_falls`는 고정값, `rrsTransferStallMs`는 측정 코드 없음(항상 0), 4-Lane 스트레스는 요청 2건, 오디오 장치 출력 없음, `dlv-app`에 UI·폰트·오디오 미통합 → 7-A, 7-C, 7-E, 7-F.
 
-### Phase 6 & Post-Phase 6: `studio_web` WS · `game-next` · 크로스-엔진 호환 · `deploy.py`
-- **핵심 구현:**
-  - 경량 HTTP + RFC 6455 WebSocket `StudioServer` (`ubuntunux_asset_manager/studio_web/index.html` 서빙, `TuningStore` 세대 카운터 실시간 동기화).
-  - `packages/game-next` 범용성 버티컬 슬라이스 (`verify-e2e`).
-  - **`ubuntunux-engine`(Rust) ↔ `ubuntunux-engine-hs`(Haskell) 교차 에셋 호환 검증:** 양쪽이 동일 `asset_layer.json`, `.gltf`, `.dds`, `.hfield`, `.bank`, `UBPK`, `golden_fixtures/`를 변환 없이 상호 로드·렌더링.
-  - 통합 검증 러너(`tools/verify_engine.py`, `run_test.sh`, `cleanup_tmp_runs.py` 자동 정리) 및 Windows/Linux 크로스 빌드 `deploy.py` 검증.
-- **Exit Gate:** `ubx-cli studio --self-test` WebSocket 왕복 성공, `game-next verify-e2e` 통과, 크로스-엔진 에셋 상호 로드 PASS, **VVL `0/0`**.
+### Phase 6 & Post-Phase 6: `studio_web` WS · `game-next` · 크로스-엔진 호환 · `deploy.py` (**부분 완료**)
+- **구현 완료:** `Ubx.Runtime.StudioServer`(경량 HTTP/1.1 + RFC 6455 WS, `studio_web/index.html` 서빙), `ubx-cli studio --self-test`, `packages/game-next`(`verify-e2e`), `tools/verify_engine.py`, 호스트 `dino-lancer-v/deploy.py`(결정론적 `dist/DinoLancerV.zip`, 사전 컴파일 SPIR-V).
+- **Exit Gate (확인됨):** `48/48` 단위 테스트, `30/30` 통합 러너 PASS(`tmp/20261228_030428_audit/summary.json`), `verify_engine.py` `3/3` PASS, `85 .hs`/`12,696 LOC`(최대 `530 LOC`, `TH 0%`, `unsafePerformIO 0%`), `studio --self-test` WS 왕복(`http_200`, `gen 2`), `game-next` 3패스 `SSIM = 1.0`, Rust `engine_cli offscreen-shot`으로 `dino-lancer-v` 단일 메시+텍스처 무변환 로드·렌더 PASS(`0.051 ms`, VVL `0/0`), `deploy.py` 바이트 동일 SHA-256 `5a894624...` & Linux 압축 해제 실행 PASS(`precompiled_spirv`, **VVL `0/0`**).
+- **미달 / 이관:** Studio `reports`는 고정값이며 `set_param` 튜닝 값이 게임에 반영되지 않음, Windows 빌드 미실시(호스트에 `x86_64-w64-mingw32-ghc` 미설치) → 7-A, 7-E, 7-G.
+
+### Phase 7: 게임 통합 & 실측 정직화 (계획)
+진행 순서: **7-A → 7-B → 7-C → 7-D → 7-E → 7-F** (7-G 보류). 게임 측 상세 항목은 호스트 [`dino-lancer-v/docs/IMPLEMENTATION_PLAN.md`](../../docs/IMPLEMENTATION_PLAN.md) §4.1을 따릅니다.
+
+- **7-A (계측 정직화):**
+  - `RenderRing`: 포화 대기·드롭 시간을 monotonic clock으로 누적해 `rrsTransferStallMs` 실측.
+  - `Watchdog`: 프레임 시간 리스트 기반 `sampleFromFrameTimes`(평균 fps·최대·p99) 추가.
+  - `StudioServer`: `reports`를 최신 `tmp/<run>/summary.json`·`asset_db.json`·`dlv_lookdev_shot.json`에서 읽고 미존재 시 `null`.
+  - `RenderGraph`: aliasing을 리소스 수명 구간 비중첩 분석으로 계산.
+  - `PlaytestEval`: 실제 봇 텔레메트리로 `PersonaResult` 계산.
+  - `metric_integrity` 러너 연동(`scripts/audit_metric_literals.py`).
+  - 게임 측 `PersonaBots`/`sim-balance`/`playtest-eval`/`replay-debug`/`phase5-playtest` 재구축은 `dino-lancer-v` §4.1 참조.
+  - **Exit Gate:** `metric_integrity` PASS(고정 리터럴 `0`), 실제 시뮬레이션 기반 리플레이 버그 격리.
+- **7-B (멀티 메시·머티리얼 렌더러):**
+  - `Ubx.Render.Vk.MeshCache`(신규, `Offscreen.hs` 600줄 보호)로 `diMeshPath`별 VB/IB 캐시 및 드로우별 바인딩.
+  - `.dds`(BC7/DX10, `.tail.dds` 밉테일 우선) 업로드 및 드로우별 디스크립터(없으면 base color factor).
+  - `.scene`+`.hfield` 읽기 계약(`ASSET_FORMAT_SPEC.md`)으로 정적 프롭 `DrawItem` 생성 및 `.hfield` 높이·홀마스크 `Spatial` 연동.
+  - 스왑체인 경로도 동일 `MeshCache` 공유.
+  - **Exit Gate:** 드로우 수 = 씬 엔티티 수, BBox `visible`, **VVL `0/0`**, Rust `engine_cli offscreen-shot` 교차 렌더 확장 PASS.
+- **7-C (`RenderGraph` 실행 연결 & GPU 패스):**
+  - `compileRenderGraph` 결과를 실제 Vulkan 패스 순서와 `Synchronization2` 배리어로 실행: `main_pbr → sprite_flipbook → lookdev_postfx → ui_overlay`.
+  - 공용 `lookdev_postfx.comp` compute 패스 실행(CPU `LookDevPostFx`는 골든 기준 유지).
+  - `sprite_2d.slang` 파이프라인으로 플립북 빌보드(12~15fps) 및 UI 쿼드(한글 폰트 아틀라스, 9-Slice) 렌더링.
+  - **Exit Gate:** GPU 대 CPU 포스트FX `SSIM ≥ 0.98`, VVL 동기화 오류 `0`, `1280×720` 평균 프레임 시간 실측(목표 `≤ 16.6 ms`).
+- **7-D (도메인 완성):** `dino-lancer-v` §4.1 7-D 참조(`CameraRig`, `MechaSkills`, 건물 파괴, 잔가 웨이브, `EpisodeFlow`).
+- **7-E (런타임 서비스 통합):**
+  - 오디오 장치 출력(`SDL.openAudioDevice` + `Ubx.Runtime.Audio`), 게임컨트롤러 입력, `--watch-layers` 실제 재로드(`< 300 ms`), `--studio-port`/`--live-link-port` 런타임 `TuningParam`/씬 반영, `--telemetry-out`(프레임별 CPU/GPU 시간 + `GHC.Stats` GC 정지).
+  - **Exit Gate:** 핫리로드 `< 300 ms` 실측, Studio 변경 다음 프레임 `SSIM` 변화, 실측 평균 `≥ 60 fps` & GC 최대 정지 기록, **VVL `0/0`**.
+- **7-F (완결 플레이테스트 & 재검증):** `dino-lancer-v` §4.1 7-F 참조(사용자 실플레이, `--input-script` 회귀, `deploy.py`/Rust 교차 검증 확장).
+- **7-G (후순위·보류):** 스킨드 메시(`skinned_pbr.slang`, `JOINTS_0`/`WEIGHTS_0`, 아마추어 애니메이션), 3인 Co-op·2-프로세스 UDP 롤백 실연결, Windows 빌드(MinGW GHC 필요), TLS 1.3 실 네트워크 스트리밍.

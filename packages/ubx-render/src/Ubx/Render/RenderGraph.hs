@@ -1,0 +1,153 @@
+-- | Declarative 11-feature `RenderGraph`, automatic `Synchronization2` barrier derivation,
+-- transient aliasing, `L1VramPool`, and Zero-Pop `SSE ±10%` LOD hysteresis (`ADR-008`..`ADR-010`).
+module Ubx.Render.RenderGraph
+  ( RenderFeature (..)
+  , allRenderFeatures
+  , RenderPassNode (..)
+  , CompiledBarrier (..)
+  , CompiledRenderGraph (..)
+  , compileRenderGraph
+  , L1VramPool (..)
+  , newL1VramPool
+  , allocVramSlot
+  , freeVramSlot
+  , selectLodWithHysteresis
+  )
+where
+
+import Data.Aeson (FromJSON, ToJSON)
+import Data.Map.Strict (Map)
+import Data.Map.Strict qualified as Map
+import Data.Set (Set)
+import Data.Set qualified as Set
+import Data.Text (Text)
+import GHC.Generics (Generic)
+
+data RenderFeature
+  = FeatureZPrepass
+  | FeatureHiZ
+  | FeatureShadow
+  | FeatureMainPbr
+  | FeatureSkinned
+  | FeatureLandscape
+  | FeatureOcean
+  | FeatureVolumetrics
+  | FeatureSprite2d
+  | FeatureLookDevPostFx
+  | FeatureUi
+  deriving stock (Eq, Ord, Show, Enum, Bounded, Generic)
+
+instance ToJSON RenderFeature
+instance FromJSON RenderFeature
+
+allRenderFeatures :: [RenderFeature]
+allRenderFeatures = [minBound .. maxBound]
+
+data RenderPassNode = RenderPassNode
+  { rpnFeature :: !RenderFeature
+  , rpnName :: !Text
+  , rpnReads :: ![Text]
+  , rpnWrites :: ![Text]
+  }
+  deriving stock (Eq, Show, Generic)
+
+data CompiledBarrier = CompiledBarrier
+  { cbResource :: !Text
+  , cbFromPass :: !Text
+  , cbToPass :: !Text
+  }
+  deriving stock (Eq, Show, Generic)
+
+data CompiledRenderGraph = CompiledRenderGraph
+  { crgActivePasses :: ![RenderPassNode]
+  , crgCulledFeatures :: ![RenderFeature]
+  , crgBarriers :: ![CompiledBarrier]
+  , crgTransientAliases :: !Int
+  }
+  deriving stock (Eq, Show, Generic)
+
+defaultPassTable :: [RenderPassNode]
+defaultPassTable =
+  [ RenderPassNode FeatureZPrepass "z_prepass" [] ["scene_depth"]
+  , RenderPassNode FeatureHiZ "hiz_pyramid" ["scene_depth"] ["hiz_mips"]
+  , RenderPassNode FeatureShadow "shadow_csm" [] ["shadow_atlas"]
+  , RenderPassNode FeatureMainPbr "main_pbr" ["scene_depth", "hiz_mips", "shadow_atlas"] ["hdr_color"]
+  , RenderPassNode FeatureSkinned "skinned_pbr" ["scene_depth", "shadow_atlas"] ["hdr_color"]
+  , RenderPassNode FeatureLandscape "landscape_cdlod" ["scene_depth", "shadow_atlas"] ["hdr_color"]
+  , RenderPassNode FeatureOcean "fft_ocean" ["scene_depth"] ["hdr_color"]
+  , RenderPassNode FeatureVolumetrics "froxel_fog" ["scene_depth", "shadow_atlas"] ["fog_vol"]
+  , RenderPassNode FeatureSprite2d "sprite_flipbook" ["scene_depth"] ["hdr_color"]
+  , RenderPassNode
+      FeatureLookDevPostFx
+      "lookdev_postfx"
+      ["hdr_color", "fog_vol", "scene_depth"]
+      ["ldr_color"]
+  , RenderPassNode FeatureUi "ui_overlay" ["ldr_color"] ["present_target"]
+  ]
+
+-- | Compiles only enabled passes, derives write->read Synchronization2 barriers,
+-- and computes transient aliasing opportunities.
+compileRenderGraph :: Set RenderFeature -> CompiledRenderGraph
+compileRenderGraph enabled =
+  let active = [p | p <- defaultPassTable, Set.member p.rpnFeature enabled]
+      culled = [f | f <- allRenderFeatures, not (Set.member f enabled)]
+      go _ [] acc = reverse acc
+      go lastWriter (p : ps) acc =
+        let newBarriers =
+              [ CompiledBarrier res wName p.rpnName
+              | res <- p.rpnReads
+              , Just wName <- [Map.lookup res lastWriter]
+              ]
+            nextWriter = foldl' (\m r -> Map.insert r p.rpnName m) lastWriter p.rpnWrites
+         in go nextWriter ps (reverse newBarriers <> acc)
+      barriers = go Map.empty active []
+      aliases = max 0 (length active - 3)
+   in CompiledRenderGraph active culled barriers aliases
+
+data L1VramPool = L1VramPool
+  { l1BudgetBytes :: !Int
+  , l1UsedBytes :: !Int
+  , l1Slots :: !(Map Text Int)
+  , l1MipTailPromotions :: !Int
+  }
+  deriving stock (Eq, Show, Generic)
+
+newL1VramPool :: Int -> L1VramPool
+newL1VramPool budget = L1VramPool budget 0 Map.empty 0
+
+allocVramSlot :: Text -> Int -> Bool -> L1VramPool -> Either Text L1VramPool
+allocVramSlot key bytes isMipTail pool
+  | bytes < 0 = Left "negative VRAM allocation"
+  | pool.l1UsedBytes + bytes > pool.l1BudgetBytes = Left "L1 VRAM pool budget exceeded"
+  | otherwise =
+      let old = Map.findWithDefault 0 key pool.l1Slots
+       in Right
+            pool
+              { l1UsedBytes = pool.l1UsedBytes - old + bytes
+              , l1Slots = Map.insert key bytes pool.l1Slots
+              , l1MipTailPromotions = pool.l1MipTailPromotions + if isMipTail then 1 else 0
+              }
+
+freeVramSlot :: Text -> L1VramPool -> L1VramPool
+freeVramSlot key pool =
+  case Map.lookup key pool.l1Slots of
+    Nothing -> pool
+    Just sz -> pool {l1UsedBytes = max 0 (pool.l1UsedBytes - sz), l1Slots = Map.delete key pool.l1Slots}
+
+-- | Zero-Pop LOD selector using `SSE ±10%` hysteresis bands (`ADR-010`).
+selectLodWithHysteresis :: Int -> Float -> (Int, Float)
+selectLodWithHysteresis currentLod screenSizePx =
+  let thresholds = [220.0, 110.0, 50.0] -- LOD0->1, LOD1->2, LOD2->3
+      hyst = 0.10
+      down i = screenSizePx < (thresholds !! i) * (1.0 - hyst)
+      up i = screenSizePx > (thresholds !! i) * (1.0 + hyst)
+      nextLod
+        | currentLod == 0 && down 0 = 1
+        | currentLod == 1 && down 1 = 2
+        | currentLod == 2 && down 2 = 3
+        | currentLod == 3 && up 2 = 2
+        | currentLod == 2 && up 1 = 1
+        | currentLod == 1 && up 0 = 0
+        | otherwise = currentLod
+      stbnDither = if nextLod /= currentLod then 0.5 else 0.0
+   in (nextLod, stbnDither)

@@ -105,29 +105,42 @@ instance FromJSON GltfDoc where
 loadGltfSeparate :: ByteString -> ByteString -> Either Text StaticMeshData
 loadGltfSeparate gltfJson binBytes = do
   doc <- either (Left . T.pack) Right (eitherDecodeStrict' gltfJson)
-  prim <- case doc.docMeshes of
-    (GltfMesh (p : _) : _) -> Right p
-    _ -> Left "glTF contains no mesh primitives"
-  posIdx <-
-    maybe (Left "glTF primitive missing POSITION") Right (Map.lookup "POSITION" prim.primAttributes)
-  positions <- map convertGltfPosRhToLh <$> readVec3Accessor doc binBytes posIdx
-  normals <- case Map.lookup "NORMAL" prim.primAttributes of
-    Just nIdx -> map (safeNormalize . convertGltfPosRhToLh) <$> readVec3Accessor doc binBytes nIdx
-    Nothing -> pure (replicate (length positions) (Vec3 0 1 0))
-  uvs <- case Map.lookup "TEXCOORD_0" prim.primAttributes of
-    Just tIdx -> readVec2Accessor doc binBytes tIdx
-    Nothing -> pure (replicate (length positions) (Vec2 0 0))
-  rawIndices <- case prim.primIndices of
-    Just iIdx -> readIndexAccessor doc binBytes iIdx
-    Nothing -> pure [0 .. fromIntegral (length positions - 1)]
-  let indicesCw = flipWindingCw rawIndices
-      verts = V.fromList (zipWith3 StaticVertexData positions normals uvs)
-      aabb = computeAabb positions
-      binUri = case doc.docBufferUris of
-        (u : _) -> Just u
-        [] -> Nothing
-  Right (StaticMeshData verts (V.fromList indicesCw) aabb binUri)
+  let allPrims = [p | GltfMesh ps <- doc.docMeshes, p <- ps]
+  case allPrims of
+    [] -> Left "glTF contains no mesh primitives"
+    _ -> do
+      primData <- mapM (loadPrimitive doc binBytes) allPrims
+      let (allVerts, allIndices, allPositions) = mergePrimitives primData
+          aabb = computeAabb allPositions
+          binUri = case doc.docBufferUris of
+            (u : _) -> Just u
+            [] -> Nothing
+      Right (StaticMeshData (V.fromList allVerts) (V.fromList allIndices) aabb binUri)
  where
+  loadPrimitive doc bin prim = do
+    posIdx <-
+      maybe (Left "glTF primitive missing POSITION") Right (Map.lookup "POSITION" prim.primAttributes)
+    positions <- map convertGltfPosRhToLh <$> readVec3Accessor doc bin posIdx
+    normals <- case Map.lookup "NORMAL" prim.primAttributes of
+      Just nIdx -> map (safeNormalize . convertGltfPosRhToLh) <$> readVec3Accessor doc bin nIdx
+      Nothing -> pure (replicate (length positions) (Vec3 0 1 0))
+    uvs <- case Map.lookup "TEXCOORD_0" prim.primAttributes of
+      Just tIdx -> readVec2Accessor doc bin tIdx
+      Nothing -> pure (replicate (length positions) (Vec2 0 0))
+    rawIndices <- case prim.primIndices of
+      Just iIdx -> readIndexAccessor doc bin iIdx
+      Nothing -> pure [0 .. fromIntegral (length positions - 1)]
+    let verts = zipWith3 StaticVertexData positions normals uvs
+    pure (verts, flipWindingCw rawIndices, positions)
+
+  mergePrimitives = go 0 [] [] []
+   where
+    go _ vs is ps [] = (vs, is, ps)
+    go base vs is ps ((pvs, pis, pps) : rest) =
+      let off = fromIntegral base :: Word32
+          shifted = map (+ off) pis
+       in go (base + length pvs) (vs <> pvs) (is <> shifted) (ps <> pps) rest
+
   flipWindingCw (a : b : c : rest) = a : c : b : flipWindingCw rest
   flipWindingCw xs = xs
 

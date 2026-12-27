@@ -19,6 +19,7 @@ library
   hs-source-dirs: src
   exposed-modules:
     Ubx.Sim.Registry
+    Ubx.Sim.Schedule
     Ubx.Sim.World
   build-depends:
     aeson >= 2.1,
@@ -26,6 +27,7 @@ library
     bytestring >= 0.11,
     containers >= 0.6,
     deepseq >= 1.4,
+    parallel >= 3.2,
     scientific >= 0.3,
     text >= 2.0,
     ubx-core-ids,

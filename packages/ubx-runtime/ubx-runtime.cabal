@@ -4,6 +4,11 @@ version: 0.1.0.0
 license: BSD-2-Clause
 build-type: Simple
 
+flag system-vorbis
+  description: Decode Ogg Vorbis audio via system libvorbisfile
+  default: True
+  manual: True
+
 common warnings
   default-language: GHC2021
   default-extensions:
@@ -19,19 +24,59 @@ library
   hs-source-dirs: src
   exposed-modules:
     Ubx.Runtime
+    Ubx.Runtime.Audio
+    Ubx.Runtime.FourLane
     Ubx.Runtime.LayerVfs
+    Ubx.Runtime.LiveLink
+    Ubx.Runtime.Lz4
+    Ubx.Runtime.NetRollback
+    Ubx.Runtime.RenderRing
+    Ubx.Runtime.SecurityCache
     Ubx.Runtime.Shutdown
+    Ubx.Runtime.StudioServer
+    Ubx.Runtime.Watchdog
+    Ubx.Runtime.Watcher
   build-depends:
     aeson >= 2.1,
     base >= 4.18 && < 5,
+    base64-bytestring >= 1.2,
     bytestring >= 0.11,
     containers >= 0.6,
+    crypton >= 2.0,
     deepseq >= 1.4,
     directory >= 1.3,
     filepath >= 1.4,
+    fsnotify >= 0.4,
+    network >= 3.1,
+    ram >= 0.21,
     stm >= 2.5,
     text >= 2.0,
+    time >= 1.11,
+    tls >= 2.0,
     ubx-core-ids,
-    ubx-core-schema
+    ubx-core-schema,
+    vector >= 0.13
+  if flag(system-vorbis)
+    c-sources: cbits/ubx_vorbis_shim.c
+    cpp-options: -DUBX_SYSTEM_VORBIS
+    pkgconfig-depends: vorbisfile
   if !os(windows)
     build-depends: unix >= 2.7
+
+test-suite ubx-runtime-test
+  import: warnings
+  type: exitcode-stdio-1.0
+  hs-source-dirs: test
+  main-is: Main.hs
+  build-depends:
+    base >= 4.18 && < 5,
+    bytestring >= 0.11,
+    directory >= 1.3,
+    filepath >= 1.4,
+    tasty >= 1.4,
+    tasty-hunit >= 0.10,
+    text >= 2.0,
+    time >= 1.11,
+    tls >= 2.0,
+    ubx-core-ids,
+    ubx-runtime
