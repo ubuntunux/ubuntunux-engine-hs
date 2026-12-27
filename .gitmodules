@@ -1,0 +1,3 @@
+[submodule "ubuntunux_asset_manager"]
+	path = ubuntunux_asset_manager
+	url = https://github.com/ubuntunux/ubuntunux_asset_manager
