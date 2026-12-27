@@ -5,6 +5,7 @@
 module Ubx.Render.Vk.Swapchain
   ( VkWindowedRenderer (..)
   , createWindowedRenderer
+  , attachWindowedMeshCache
   , renderWindowedFrame
   , destroyWindowedRenderer
   )
@@ -12,6 +13,7 @@ where
 
 import Data.Bits ((.|.))
 import Data.ByteString (ByteString, packCString)
+import Data.IORef (IORef, newIORef, readIORef, writeIORef)
 import Data.Text (Text)
 import Data.Vector qualified as V
 import Data.Vector.Storable qualified as VS
@@ -25,6 +27,7 @@ import Ubx.Core.Schema (RenderFramePacket (..))
 import Ubx.Render.MeshAssets (LoadedMeshData (..))
 import Ubx.Render.Types (RendererConfig (..), ShaderBinaryPair (..))
 import Ubx.Render.Vk.Context
+import Ubx.Render.Vk.MeshCache (GpuMeshCache, recordMultiMeshScenePass)
 import Ubx.Render.Vk.Offscreen (recordScenePass, uploadCameraUniform)
 import Ubx.Render.Vk.Pipeline
 import Ubx.Render.Vk.Resources
@@ -54,7 +57,11 @@ data VkWindowedRenderer = VkWindowedRenderer
   , vwrImageAvailSem :: !Vk.Semaphore
   , vwrRenderDoneSem :: !Vk.Semaphore
   , vwrInFlightFence :: !Vk.Fence
+  , vwrMeshCache :: !(IORef (Maybe GpuMeshCache))
   }
+
+attachWindowedMeshCache :: VkWindowedRenderer -> GpuMeshCache -> IO ()
+attachWindowedMeshCache r mc = writeIORef r.vwrMeshCache (Just mc)
 
 createWindowedRenderer ::
   RendererConfig ->
@@ -145,6 +152,7 @@ createWindowedRenderer cfg shaders mesh = do
       imgAvail <- Vk.createSemaphore ctx.vcDevice zero Nothing
       rendDone <- Vk.createSemaphore ctx.vcDevice zero Nothing
       fence <- Vk.createFence ctx.vcDevice (zero {Vk.flags = Vk.FENCE_CREATE_SIGNALED_BIT}) Nothing
+      mcRef <- newIORef Nothing
       pure
         $ Right
         $ VkWindowedRenderer
@@ -166,6 +174,7 @@ createWindowedRenderer cfg shaders mesh = do
           imgAvail
           rendDone
           fence
+          mcRef
 
 uploadListBuf :: VS.Storable a => VkContext -> [a] -> Vk.BufferUsageFlags -> IO GpuBuffer
 uploadListBuf ctx xs usage = do
@@ -327,18 +336,22 @@ renderWindowedFrame r packet = do
     zero
     (Vk13.PIPELINE_STAGE_2_EARLY_FRAGMENT_TESTS_BIT .|. Vk13.PIPELINE_STAGE_2_LATE_FRAGMENT_TESTS_BIT)
     Vk13.ACCESS_2_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT
-  _ <-
-    recordScenePass
-      cmd
-      r.vwrPipeline
-      r.vwrVertexBuf
-      r.vwrIndexBuf
-      r.vwrIndexCount
-      view
-      r.vwrDepthImg.giView
-      w
-      h
-      packet
+  mCache <- readIORef r.vwrMeshCache
+  _ <- case mCache of
+    Just mc ->
+      recordMultiMeshScenePass cmd r.vwrPipeline mc view r.vwrDepthImg.giView w h packet
+    Nothing ->
+      recordScenePass
+        cmd
+        r.vwrPipeline
+        r.vwrVertexBuf
+        r.vwrIndexBuf
+        r.vwrIndexCount
+        view
+        r.vwrDepthImg.giView
+        w
+        h
+        packet
   cmdImageBarrier2
     cmd
     img

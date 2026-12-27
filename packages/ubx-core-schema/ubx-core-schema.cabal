@@ -19,6 +19,7 @@ library
   hs-source-dirs: src
   exposed-modules:
     Ubx.Core.Schema
+    Ubx.Core.Schema.AssetDocs
     Ubx.Core.Schema.AssetLayer
     Ubx.Core.Schema.Formats
     Ubx.Core.Schema.FramePacket

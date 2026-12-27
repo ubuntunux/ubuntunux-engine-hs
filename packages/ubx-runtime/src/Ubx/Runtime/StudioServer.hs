@@ -4,6 +4,7 @@ module Ubx.Runtime.StudioServer
   , StudioSelfTestResult (..)
   , startStudioServer
   , stopStudioServer
+  , readStudioLookdev
   , runStudioSelfTest
   , computeWsAccept
   )
@@ -25,8 +26,10 @@ import Data.ByteString.Base64 qualified as B64
 import Data.ByteString.Char8 qualified as BC
 import Data.ByteString.Lazy qualified as BL
 import Data.Char (isAsciiUpper)
-import Data.List (find)
+import Data.Either (fromRight)
+import Data.List (find, sortOn)
 import Data.Maybe (catMaybes, fromMaybe, listToMaybe)
+import Data.Ord (Down (..))
 import Data.Text (Text)
 import Data.Word (Word8)
 import GHC.Generics (Generic)
@@ -47,13 +50,14 @@ import Network.Socket
   , tupleToHostAddress
   )
 import Network.Socket.ByteString (recv, sendAll)
-import System.Directory (doesFileExist)
+import System.Directory (doesDirectoryExist, doesFileExist, listDirectory)
 import System.FilePath ((</>))
 
 data StudioState = StudioState
   { ssGeneration :: !Int
   , ssActivePreset :: !Text
   , ssGroups :: !(KM.KeyMap (KM.KeyMap Value))
+  , ssReports :: !Value
   }
 
 data StudioServer = StudioServer
@@ -84,8 +88,8 @@ computeWsAccept clientKey =
   let digest = hash (clientKey <> wsGuid) :: Digest SHA1
    in B64.encode (convert digest :: ByteString)
 
-initialStudioState :: StudioState
-initialStudioState =
+initialStudioState :: Value -> StudioState
+initialStudioState reportsVal =
   StudioState
     { ssGeneration = 0
     , ssActivePreset = "tokusatsu_film"
@@ -107,7 +111,51 @@ initialStudioState =
                 ]
             )
           ]
+    , ssReports = reportsVal
     }
+
+-- | Reads real latest verification reports from `tmp/<latest_run>/`; returns `Null` for missing files.
+loadLatestStudioReports :: FilePath -> IO Value
+loadLatestStudioReports projectRoot = do
+  let tmpRoot = projectRoot </> "tmp"
+  hasTmp <- doesDirectoryExist tmpRoot
+  if not hasTmp
+    then pure (object ["source" .= Null, "summary" .= Null, "asset_db" .= Null, "lookdev" .= Null])
+    else do
+      entries <- listDirectory tmpRoot
+      dirs <-
+        catMaybes
+          <$> mapM
+            ( \d -> do
+                let p = tmpRoot </> d
+                ok <- doesDirectoryExist p
+                pure (if ok then Just (d, p) else Nothing)
+            )
+            entries
+      picked <- findRunWithSummary (sortOn (Down . fst) dirs)
+      case picked of
+        Nothing -> pure (object ["source" .= Null, "summary" .= Null, "asset_db" .= Null, "lookdev" .= Null])
+        Just (name, dir) -> do
+          sumV <- readJsonMaybe (dir </> "summary.json")
+          dbV <- readJsonMaybe (dir </> "asset_db.json")
+          ldV <- readJsonMaybe (dir </> "dlv_lookdev_shot.json")
+          pure $
+            object
+              [ "source" .= name
+              , "summary" .= sumV
+              , "asset_db" .= dbV
+              , "lookdev" .= ldV
+              ]
+ where
+  findRunWithSummary [] = pure Nothing
+  findRunWithSummary ((n, d) : rest) = do
+    ok <- doesFileExist (d </> "summary.json")
+    if ok then pure (Just (n, d)) else findRunWithSummary rest
+  readJsonMaybe fp = do
+    ok <- doesFileExist fp
+    if not ok
+      then pure Null
+      else fromRight Null . eitherDecodeStrict' @Value <$> BS.readFile fp
 
 studioStateJson :: StudioState -> Value
 studioStateJson st =
@@ -183,13 +231,7 @@ studioStateJson st =
                      ]
                ]
            ]
-    , "reports"
-        .= object
-          [ "atlas_summary" .= object ["total_assets" .= (60 :: Int), "broken_references" .= (0 :: Int)]
-          , "perf"
-              .= object
-                ["avg_gpu_ms" .= (0.044 :: Double), "golden_ssim" .= (1.0 :: Double), "avg_fps" .= (62.5 :: Double)]
-          ]
+    , "reports" .= st.ssReports
     ]
 
 loadStudioHtmlTemplate :: FilePath -> IO ByteString
@@ -340,7 +382,8 @@ applyWsCommand stVar raw =
 startStudioServer :: FilePath -> Int -> IO StudioServer
 startStudioServer projectRoot reqPort = do
   html <- loadStudioHtmlTemplate projectRoot
-  stVar <- newTVarIO initialStudioState
+  reports <- loadLatestStudioReports projectRoot
+  stVar <- newTVarIO (initialStudioState reports)
   sock <- socket AF_INET Stream 0
   setSocketOption sock ReuseAddr 1
   bind sock (SockAddrInet (fromIntegral reqPort) (tupleToHostAddress (127, 0, 0, 1)))
@@ -413,6 +456,25 @@ stopStudioServer :: StudioServer -> IO ()
 stopStudioServer srv = do
   killThread srv.stsThread
   close srv.stsSocket `catch` (\(_ :: SomeException) -> pure ())
+
+-- | Reads current StudioServer generation & `lookdev_postfx` tuning values for live frame reflection.
+readStudioLookdev :: StudioServer -> IO (Int, Text, Double, Double, Bool)
+readStudioLookdev srv = do
+  st <- readTVarIO srv.stsState
+  let ld = KM.lookup (AK.fromText "lookdev_postfx") st.ssGroups
+      getNum k def = case ld >>= KM.lookup (AK.fromText k) of
+        Just (Number n) -> realToFrac n
+        _ -> def
+      getBool k def = case ld >>= KM.lookup (AK.fromText k) of
+        Just (Bool b) -> b
+        _ -> def
+  pure
+    ( st.ssGeneration
+    , st.ssActivePreset
+    , getNum "film_grain_strength" 0.08
+    , getNum "halation_strength" 0.22
+    , getBool "reduce_flash" True
+    )
 
 -- | Starts StudioServer on loopback, tests HTTP injection and RFC 6455 WS roundtrips.
 runStudioSelfTest :: FilePath -> IO StudioSelfTestResult

@@ -6,7 +6,7 @@
 > AI 에이전트가 코드와 리소스를 추측으로 생성하지 않도록, **① 공용 리소스 제작·쿠킹·시각화 루프(`ubuntunux_asset_manager`의 `forge_cli` / `blender_addon_v2` / `Data Atlas`)**와 **② 결정론적 Haskell 시뮬레이션·렌더링 실행 루프(`ubx-cli` / `HotReloadBridge` / `AutoCookWatcher`)** 양쪽에서 **정량 지표(JSON) + 시각/청각 산출물 + 롤백 안전장치**를 즉시 되돌려받도록 설계합니다.
 
 > [!NOTE]
-> 구현 현황(2026-12-28 감사): `RenderGraph`·`Skinning`·`SpriteFlipbook`·2-Frame 렌더 링(현재 STM 리스트, `Vector.Storable.Mutable` 미적용)·오디오 출력·`Studio` 튜닝 반영은 라이브러리 수준이며, 실행 경로 통합은 [IMPLEMENTATION_PLAN.md](IMPLEMENTATION_PLAN.md) Phase 7에서 진행합니다.
+> 구현 현황(2026-12-28 Phase 7-A~7-G 완료): `StorableFrameRing`, `MeshCache`+`AssetDocs`, `GraphExec` 코어 6패스+옵션 4패스(`1280×720` `0.028 ms` GPU, PostFX `SSIM=0.99995`), `SkinnedPipeline` 65-Bone SSBO(`SSIM=0.8625`), `SDL.openAudioDevice`, `Studio` 실시간 반영, 2-프로세스 UDP 롤백, OpenSSL `TLSv1.3` 실전송까지 **34/34 PASS · VVL `0/0`** 완료. 상세는 [IMPLEMENTATION_PLAN.md](IMPLEMENTATION_PLAN.md) 참조.
 
 ---
 

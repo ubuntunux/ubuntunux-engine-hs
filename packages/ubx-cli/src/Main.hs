@@ -19,7 +19,7 @@ import Data.Text qualified as T
 import Data.Text.Encoding qualified as TE
 import Data.Text.IO qualified as TIO
 import Data.Time.Clock (diffUTCTime, getCurrentTime)
-import ExtraCommands (runIngestRaw, runLiveLinkSmoke, runStudioCommand)
+import ExtraCommands (runGraphExecTest, runIngestRaw, runLiveLinkSmoke, runStudioCommand)
 import Options.Applicative
 import System.Directory (createDirectoryIfMissing, listDirectory, removeDirectoryRecursive)
 import System.Exit (ExitCode (..), exitFailure)
@@ -55,6 +55,7 @@ data Command
   | IngestRaw !FilePath !Text !FilePath !FilePath
   | LiveLinkSmoke
   | Studio !FilePath !Int !Bool
+  | GraphExecTest !FilePath !FilePath !(Maybe FilePath)
 
 cmdParser :: Parser Command
 cmdParser =
@@ -184,6 +185,16 @@ cmdParser =
                   <*> switch (long "self-test")
               )
               (progDesc "Serve studio_web HTTP+WebSocket live tuning console or run --self-test")
+          )
+        <> command
+          "graph-exec-test"
+          ( info
+              ( GraphExecTest
+                  <$> strOption (long "project-root" <> value ".")
+                  <*> strOption (long "out-dir" <> value "tmp/latest/graphexec")
+                  <*> optional (strOption (long "spirv-dir"))
+              )
+              (progDesc "Execute 6-pass core RenderGraph + 4 optional passes with GPU/CPU PostFX SSIM & VVL 0/0")
           )
     )
 
@@ -522,6 +533,7 @@ main = do
     IngestRaw root meshPath outPng outJson -> runIngestRaw root meshPath outPng outJson
     LiveLinkSmoke -> runLiveLinkSmoke
     Studio root port selfTest -> runStudioCommand root port selfTest
+    GraphExecTest root outDir mSpirv -> runGraphExecTest root outDir mSpirv
  where
   (|>) :: a -> (a -> b) -> b
   x |> f = f x

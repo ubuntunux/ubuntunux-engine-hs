@@ -45,9 +45,16 @@ library
     Ubx.Render.Turnaround
     Ubx.Render.Types
     Ubx.Render.Vk.Context
+    Ubx.Render.Vk.GraphAssets
+    Ubx.Render.Vk.GraphExec
+    Ubx.Render.Vk.GraphExecOpt
+    Ubx.Render.Vk.GraphOptLand
+    Ubx.Render.Vk.GraphPipes
+    Ubx.Render.Vk.MeshCache
     Ubx.Render.Vk.Offscreen
     Ubx.Render.Vk.Pipeline
     Ubx.Render.Vk.Resources
+    Ubx.Render.Vk.SkinnedPipeline
   build-depends:
     JuicyPixels >= 3.3,
     aeson >= 2.1,

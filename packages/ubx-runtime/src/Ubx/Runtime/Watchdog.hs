@@ -1,14 +1,16 @@
--- | Playtest watchdog verifying zero floor falls, zero transfer stall, zero backpressure violations (`Phase 5`).
+-- | Playtest watchdog deriving fps/max/p99 strictly from measured frame durations (`Phase 5` / `7-A`).
 module Ubx.Runtime.Watchdog
   ( WatchdogThresholds (..)
   , WatchdogSample (..)
   , WatchdogVerdict (..)
   , defaultWatchdogThresholds
+  , sampleFromFrameTimes
   , evaluateWatchdog
   )
 where
 
 import Data.Aeson (FromJSON, ToJSON)
+import Data.List (sort)
 import Data.Text (Text)
 import GHC.Generics (Generic)
 
@@ -28,6 +30,7 @@ data WatchdogSample = WatchdogSample
   , wsTransferStallMs :: !Double
   , wsRamBackpressureViolations :: !Int
   , wsMaxFrameMs :: !Double
+  , wsP99FrameMs :: !Double
   , wsAvgFps :: !Double
   }
   deriving stock (Eq, Show, Generic)
@@ -52,6 +55,20 @@ defaultWatchdogThresholds =
     , wtMaxBackpressureViolations = 0
     , wtMaxFrameMs = 33.34
     }
+
+-- | Builds a `WatchdogSample` strictly from measured per-frame durations in milliseconds.
+sampleFromFrameTimes :: Int -> Double -> Int -> [Double] -> WatchdogSample
+sampleFromFrameTimes floorFalls stallMs bpViol frameTimesMs =
+  case sort frameTimesMs of
+    [] -> WatchdogSample floorFalls stallMs bpViol 0.0 0.0 0.0
+    sorted ->
+      let n = length sorted
+          avgMs = sum sorted / fromIntegral n
+          maxMs = last sorted
+          p99Idx = min (n - 1) (floor (fromIntegral (n - 1) * (0.99 :: Double)))
+          p99Ms = sorted !! p99Idx
+          fps = if avgMs > 0.0 then 1000.0 / avgMs else 0.0
+       in WatchdogSample floorFalls stallMs bpViol maxMs p99Ms fps
 
 evaluateWatchdog :: WatchdogThresholds -> WatchdogSample -> WatchdogVerdict
 evaluateWatchdog th s =

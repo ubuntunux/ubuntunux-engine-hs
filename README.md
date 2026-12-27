@@ -9,7 +9,7 @@ Rust 레퍼런스 엔진(`ubuntunux-engine`)과 동일한 설계 철학·포맷 
 
 ## 핵심 설계 축
 - **GHC & 빌드 정책:** 표준 `Cabal 3.16.1.0` (`cabal.project` + `cabal.project.freeze`, `TemplateHaskell 0%`). **`GHC 9.14.2` 확정** (`allow-newer: 0`, 폴백 후보: `9.12.5` → `9.10.3`).
-- **현재 상태 (Step 0 ~ Phase 6 패키지 구현·게이트 통과, 일부 기능은 라이브러리 수준 / 게임 통합은 Phase 7):** 4계층 10-패키지(`ubx-core-{ids,math,schema}`, `ubx-sim-world`, `ubx-sim-kits`, `ubx-render`, `ubx-runtime`, `ubx-pipeline`, `ubx-cli`, `game-next`) 패키지 구현 및 정적·자동 게이트 통과 (`fourmolu`/`hlint`/`-Wall -Werror` 경고 0, 호스트 `dino-lancer-v` 통합 `48/48` 단위 테스트 · `30/30` 러너 · `verify_engine.py` `3/3` PASS, `85 .hs` / `12,696 LOC`, 최대 `530 LOC`, `TH 0%`, `unsafePerformIO 0%`, **VVL `0/0`**). Rust `ubuntunux-engine`과 단일 메시+텍스처 무변환 로드·렌더(`0.051 ms`, VVL `0/0`) 검증 완료. 실행 경로 통합 및 계측 정직화는 [`docs/IMPLEMENTATION_PLAN.md`](docs/IMPLEMENTATION_PLAN.md) Phase 7에서 진행합니다.
+- **현재 상태 (Step 0 ~ Phase 7-G 구현 및 최종 검증 통과):** 4계층 10-패키지 + Phase 7(`StorableFrameRing`, `MeshCache`, `AssetDocs`, `Graph{Assets,Pipes,Exec,OptLand,ExecOpt}` 6+4패스, `SkinnedPipeline` 65-Bone SSBO, `TlsStream` OpenSSL TLS 1.3) 완결. `fourmolu`/`hlint`/`-Wall -Werror`/`metric_integrity` 0건, 호스트 `dino-lancer-v` 통합 **`34/34` 러너** (`tmp/20261228_043115_phase7_final`) · `verify_engine.py` **`3/3` PASS**, **`104 .hs` / `18,379 LOC`**, 최대 **`598 LOC`**, **`TH 0%`**, **`unsafePerformIO 0%`**, **VVL `0/0`**. *(Windows `.exe` 크로스 빌드만 `x86_64-w64-mingw32-ghc` 미설치로 제외)*
 - **6대 불변식 + Haskell 3대 런타임 규약:** `World-as-Value`(`IO 0%`), `StrictData`/`NFData`, Non-Moving Concurrent GC, 제로-할당 2-Frame 렌더 링, 결정론적 `parallelGatherApply`, 전 모듈 `≤ 600 LOC`.
 - **공용 에셋 파이프라인 (`ADR-014`):** `ubuntunux_asset_manager`의 쿠커·익스포터·오디오 파이프라인을 공유하고, Haskell 런타임은 `ASSET_FORMAT_SPEC.md` 읽기·검증 계약만 구현해 Rust 엔진과 에셋 100% 상호 포팅성을 보장합니다.
 

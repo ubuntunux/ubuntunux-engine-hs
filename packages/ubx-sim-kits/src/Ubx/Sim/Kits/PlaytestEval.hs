@@ -5,6 +5,8 @@ module Ubx.Sim.Kits.PlaytestEval
   , ImpactSyncMetric (..)
   , LocomotionFeelMetric (..)
   , FunProxyReport (..)
+  , computeActionEntropyBits
+  , computeImpactSyncMs
   , evaluateLocomotionAcrossCuts
   , evaluateImpactSync
   , buildFunProxyReport
@@ -12,6 +14,9 @@ module Ubx.Sim.Kits.PlaytestEval
 where
 
 import Data.Aeson (FromJSON, ToJSON)
+import Data.Map.Strict qualified as Map
+import Data.Text (Text)
+import Data.Word (Word32)
 import GHC.Generics (Generic)
 import Ubx.Core.Math (Vec2 (..), Vec3 (..), v3Dot)
 import Ubx.Sim.Kits.Motor (initialCameraCutHold, resolveCutSafeMoveDir, triggerCinematicCut)
@@ -85,6 +90,27 @@ evaluateLocomotionAcrossCuts cutCount =
       maxErr = maximum errs
       spikes = length [e | e <- errs, e > 15.0]
    in LocomotionFeelMetric cutCount spikes maxErr (spikes == 0)
+
+-- | Shannon entropy (bits) computed strictly from actual recorded action counts.
+computeActionEntropyBits :: [Text] -> Float
+computeActionEntropyBits [] = 0.0
+computeActionEntropyBits actions =
+  let counts = Map.fromListWith (+) [(a, 1 :: Int) | a <- actions]
+      total = fromIntegral (length actions) :: Float
+      term c =
+        let p = fromIntegral c / total
+         in if p > 0.0 then -(p * logBase 2.0 p) else 0.0
+   in sum (map term (Map.elems counts))
+
+-- | Computes real mean audio-visual sync delta (ms) between paired combat hit ticks and audio trigger ticks.
+computeImpactSyncMs :: [(Word32, Text)] -> [(Word32, Text)] -> Float
+computeImpactSyncMs hits audioTriggers =
+  let pairs = zip hits audioTriggers
+   in case pairs of
+        [] -> 0.0
+        ps ->
+          let dtMs ((th, _), (ta, _)) = abs (fromIntegral ta - fromIntegral th :: Float) * (1000.0 / 60.0)
+           in sum (map dtMs ps) / fromIntegral (length ps)
 
 evaluateImpactSync :: Float -> ImpactSyncMetric
 evaluateImpactSync deltaMs = ImpactSyncMetric deltaMs (abs deltaMs <= 16.67)

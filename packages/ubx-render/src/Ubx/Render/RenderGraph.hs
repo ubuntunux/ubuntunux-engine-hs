@@ -101,8 +101,23 @@ compileRenderGraph enabled =
             nextWriter = foldl' (\m r -> Map.insert r p.rpnName m) lastWriter p.rpnWrites
          in go nextWriter ps (reverse newBarriers <> acc)
       barriers = go Map.empty active []
-      aliases = max 0 (length active - 3)
+      aliases = countNonOverlappingAliases active
    in CompiledRenderGraph active culled barriers aliases
+ where
+  -- Real transient resource lifetime interval non-overlap analysis.
+  countNonOverlappingAliases :: [RenderPassNode] -> Int
+  countNonOverlappingAliases nodes =
+    let indexed = zip [0 :: Int ..] nodes
+        recordUse m (idx, p) =
+          let touched = p.rpnReads <> p.rpnWrites
+              upd mm r = Map.insertWith (\(a1, b1) (a2, b2) -> (min a1 a2, max b1 b2)) r (idx, idx) mm
+           in foldl' upd m touched
+        lifetimes = Map.toList (foldl' recordUse Map.empty indexed)
+        transients = [iv | (r, iv) <- lifetimes, r /= "present_target"]
+        nonOverlap (s1, e1) (s2, e2) = e1 < s2 || e2 < s1
+        pairs [] = 0
+        pairs (x : xs) = length (filter (nonOverlap x) xs) + pairs xs
+     in pairs transients
 
 data L1VramPool = L1VramPool
   { l1BudgetBytes :: !Int

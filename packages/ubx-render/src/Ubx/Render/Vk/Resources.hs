@@ -8,6 +8,7 @@ module Ubx.Render.Vk.Resources
   , uploadBufferBytes
   , destroyBuffer
   , createImage2D
+  , createImage3D
   , createImageView2D
   , destroyImage
   )
@@ -127,6 +128,54 @@ createImage2D ctx w h fmt usage aspect = do
   mem <- Vk.allocateMemory ctx.vcDevice allocInfo Nothing
   Vk.bindImageMemory ctx.vcDevice img mem 0
   view <- createImageView2D ctx img fmt aspect
+  pure (GpuImage img mem view fmt w h)
+
+createImage3D ::
+  VkContext ->
+  Word32 ->
+  Word32 ->
+  Word32 ->
+  Vk.Format ->
+  Vk.ImageUsageFlags ->
+  IO GpuImage
+createImage3D ctx w h d fmt usage = do
+  let info :: Vk.ImageCreateInfo '[]
+      info =
+        zero
+          { Vk.imageType = Vk.IMAGE_TYPE_3D
+          , Vk.format = fmt
+          , Vk.extent = Vk.Extent3D w h d
+          , Vk.mipLevels = 1
+          , Vk.arrayLayers = 1
+          , Vk.samples = Vk.SAMPLE_COUNT_1_BIT
+          , Vk.tiling = Vk.IMAGE_TILING_OPTIMAL
+          , Vk.usage = usage
+          , Vk.sharingMode = Vk.SHARING_MODE_EXCLUSIVE
+          , Vk.initialLayout = Vk.IMAGE_LAYOUT_UNDEFINED
+          }
+  img <- Vk.createImage ctx.vcDevice info Nothing
+  req <- Vk.getImageMemoryRequirements ctx.vcDevice img
+  memType <- findMemoryType ctx (Vk.memoryTypeBits req) Vk.MEMORY_PROPERTY_DEVICE_LOCAL_BIT
+  let allocInfo :: Vk.MemoryAllocateInfo '[]
+      allocInfo = zero {Vk.allocationSize = req.size, Vk.memoryTypeIndex = memType}
+  mem <- Vk.allocateMemory ctx.vcDevice allocInfo Nothing
+  Vk.bindImageMemory ctx.vcDevice img mem 0
+  let vInfo :: Vk.ImageViewCreateInfo '[]
+      vInfo =
+        zero
+          { Vk.image = img
+          , Vk.viewType = Vk.IMAGE_VIEW_TYPE_3D
+          , Vk.format = fmt
+          , Vk.subresourceRange =
+              zero
+                { Vk.aspectMask = Vk.IMAGE_ASPECT_COLOR_BIT
+                , Vk.baseMipLevel = 0
+                , Vk.levelCount = 1
+                , Vk.baseArrayLayer = 0
+                , Vk.layerCount = 1
+                }
+          }
+  view <- Vk.createImageView ctx.vcDevice vInfo Nothing
   pure (GpuImage img mem view fmt w h)
 
 destroyImage :: VkContext -> GpuImage -> IO ()

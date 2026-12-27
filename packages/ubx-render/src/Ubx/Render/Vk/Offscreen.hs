@@ -4,6 +4,7 @@
 module Ubx.Render.Vk.Offscreen
   ( VkOffscreenRenderer (..)
   , createOffscreenRenderer
+  , attachOffscreenMeshCache
   , destroyOffscreenRenderer
   , renderOffscreenFrame
   , renderOffscreenFrameRgba
@@ -14,20 +15,23 @@ where
 
 import Data.Bits ((.|.))
 import Data.ByteString qualified as BS
+import Data.IORef (IORef, newIORef, readIORef, writeIORef)
 import Data.Text (Text)
 import Data.Vector qualified as V
 import Data.Vector.Storable qualified as VS
+import Data.Vector.Storable.Mutable qualified as VSM
 import Data.Word (Word32, Word64, Word8)
 import Foreign.Marshal.Array (allocaArray, peekArray, pokeArray)
-import Foreign.Marshal.Utils (with)
+import Foreign.Marshal.Utils (copyBytes, with)
 import Foreign.Ptr (Ptr, castPtr)
-import Foreign.Storable (peekElemOff, sizeOf)
+import Foreign.Storable (sizeOf)
 import Ubx.Core.Math (Vec3 (..), Vec4 (..), safeNormalize)
 import Ubx.Core.Schema
 import Ubx.Render.Capture (computeViewProjCamRel, encodeRgba8Png, projectEntityBboxes)
 import Ubx.Render.MeshAssets (LoadedMeshData (..))
 import Ubx.Render.Types
 import Ubx.Render.Vk.Context
+import Ubx.Render.Vk.MeshCache (GpuMeshCache, recordMultiMeshScenePass)
 import Ubx.Render.Vk.Pipeline
 import Ubx.Render.Vk.Resources
 import Vulkan.CStruct.Extends (SomeStruct (..))
@@ -50,7 +54,11 @@ data VkOffscreenRenderer = VkOffscreenRenderer
   , vorIndexCount :: !Word32
   , vorPipeline :: !StaticPbrPipeline
   , vorQueryPool :: !Vk.QueryPool
+  , vorMeshCache :: !(IORef (Maybe GpuMeshCache))
   }
+
+attachOffscreenMeshCache :: VkOffscreenRenderer -> GpuMeshCache -> IO ()
+attachOffscreenMeshCache r mc = writeIORef r.vorMeshCache (Just mc)
 
 createOffscreenRenderer ::
   VkContext ->
@@ -93,6 +101,7 @@ createOffscreenRenderer ctx w h shaders mesh = do
   let qpInfo :: Vk.QueryPoolCreateInfo '[]
       qpInfo = zero {Vk.queryType = Vk.QUERY_TYPE_TIMESTAMP, Vk.queryCount = 2}
   qp <- Vk.createQueryPool ctx.vcDevice qpInfo Nothing
+  mcRef <- newIORef Nothing
   pure $
     VkOffscreenRenderer
       ctx
@@ -109,6 +118,7 @@ createOffscreenRenderer ctx w h shaders mesh = do
       (fromIntegral (length mesh.lmdIndices))
       pipe
       qp
+      mcRef
 
 createStorableBuffer :: VS.Storable a => VkContext -> [a] -> Vk.BufferUsageFlags -> IO GpuBuffer
 createStorableBuffer ctx xs usage = do
@@ -359,18 +369,30 @@ renderOffscreenFrameRgba r packet = do
     zero
     (Vk13.PIPELINE_STAGE_2_EARLY_FRAGMENT_TESTS_BIT .|. Vk13.PIPELINE_STAGE_2_LATE_FRAGMENT_TESTS_BIT)
     Vk13.ACCESS_2_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT
-  (drawCount, triCount) <-
-    recordScenePass
-      cmd
-      r.vorPipeline
-      r.vorVertexBuf
-      r.vorIndexBuf
-      r.vorIndexCount
-      r.vorColorImg.giView
-      r.vorDepthImg.giView
-      r.vorWidth
-      r.vorHeight
-      packet
+  mCache <- readIORef r.vorMeshCache
+  (drawCount, triCount) <- case mCache of
+    Just mc ->
+      recordMultiMeshScenePass
+        cmd
+        r.vorPipeline
+        mc
+        r.vorColorImg.giView
+        r.vorDepthImg.giView
+        r.vorWidth
+        r.vorHeight
+        packet
+    Nothing ->
+      recordScenePass
+        cmd
+        r.vorPipeline
+        r.vorVertexBuf
+        r.vorIndexBuf
+        r.vorIndexCount
+        r.vorColorImg.giView
+        r.vorDepthImg.giView
+        r.vorWidth
+        r.vorHeight
+        packet
   cmdImageBarrier2
     cmd
     r.vorColorImg.giImage
@@ -415,7 +437,9 @@ renderOffscreenFrameRgba r packet = do
 
   ptr <- Vk.mapMemory ctx.vcDevice r.vorReadback.gbMemory 0 r.vorReadback.gbSize zero
   let numBytes = fromIntegral r.vorReadback.gbSize
-  pixels <- VS.generateM numBytes (peekElemOffWord8 (castPtr ptr))
+  mBuf <- VSM.new numBytes
+  VSM.unsafeWith mBuf $ \dst -> copyBytes dst (castPtr ptr) numBytes
+  pixels <- VS.unsafeFreeze mBuf
   Vk.unmapMemory ctx.vcDevice r.vorReadback.gbMemory
   Vk.freeCommandBuffers ctx.vcDevice ctx.vcCommandPool cmds
 
@@ -436,9 +460,6 @@ renderOffscreenFrameRgba r packet = do
           , ortBboxes = bboxes
           }
   pure (OffscreenFrameResult png tel, pixels)
- where
-  peekElemOffWord8 :: Ptr Word8 -> Int -> IO Word8
-  peekElemOffWord8 = peekElemOff
 
 destroyOffscreenRenderer :: VkOffscreenRenderer -> IO ()
 destroyOffscreenRenderer r = do

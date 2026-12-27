@@ -1,13 +1,16 @@
--- | Minimal GLTF_SEPARATE (.gltf + .bin) static mesh loader converting RH CCW -> LH CW.
+-- | GLTF_SEPARATE (.gltf + .bin) static & skinned (`JOINTS_0`/`WEIGHTS_0`) loader converting RH CCW -> LH CW.
 module Ubx.Core.Schema.Gltf
   ( StaticVertexData (..)
   , StaticMeshData (..)
+  , SkinnedVertexData (..)
+  , SkinnedMeshData (..)
   , loadGltfSeparate
+  , loadGltfSkinnedSeparate
   )
 where
 
 import Data.Aeson (FromJSON (..), eitherDecodeStrict', withObject, (.!=), (.:), (.:?))
-import Data.Binary.Get (Get, getFloatle, getWord16le, getWord32le, runGetOrFail, skip)
+import Data.Binary.Get (Get, getFloatle, getWord16le, getWord32le, getWord8, runGetOrFail, skip)
 import Data.ByteString (ByteString)
 import Data.ByteString qualified as BS
 import Data.ByteString.Lazy qualified as BL
@@ -40,6 +43,23 @@ data StaticMeshData = StaticMeshData
   , smIndices :: !(Vector Word32)
   , smLocalAabb :: !Aabb
   , smBinUri :: !(Maybe Text)
+  }
+  deriving stock (Eq, Show)
+
+data SkinnedVertexData = SkinnedVertexData
+  { skPosition :: !Vec3
+  , skNormal :: !Vec3
+  , skUv :: !Vec2
+  , skJoints :: !(Word32, Word32, Word32, Word32)
+  , skWeights :: !(Float, Float, Float, Float)
+  }
+  deriving stock (Eq, Show)
+
+data SkinnedMeshData = SkinnedMeshData
+  { skmVertices :: !(Vector SkinnedVertexData)
+  , skmIndices :: !(Vector Word32)
+  , skmLocalAabb :: !Aabb
+  , skmBinUri :: !(Maybe Text)
   }
   deriving stock (Eq, Show)
 
@@ -198,3 +218,66 @@ readIndexAccessor doc binBytes idx = do
     (\(_, _, e) -> Left (T.pack e))
     (\(_, _, v) -> Right v)
     (runGetOrFail parser (BL.fromStrict slice))
+
+readJointsAccessor :: GltfDoc -> ByteString -> Int -> Either Text [(Word32, Word32, Word32, Word32)]
+readJointsAccessor doc binBytes idx = do
+  (acc, _bv, slice) <- sliceAccessor doc binBytes idx
+  let g8 = fromIntegral <$> getWord8
+      g16 = fromIntegral <$> getWord16le
+      parser = case acc.accComponentType of
+        5121 -> mapM (const ((,,,) <$> g8 <*> g8 <*> g8 <*> g8)) [1 .. acc.accCount]
+        5123 -> mapM (const ((,,,) <$> g16 <*> g16 <*> g16 <*> g16)) [1 .. acc.accCount]
+        other -> fail ("unsupported JOINTS_0 componentType: " <> show other)
+  either
+    (\(_, _, e) -> Left (T.pack e))
+    (\(_, _, v) -> Right v)
+    (runGetOrFail parser (BL.fromStrict slice))
+
+readWeightsAccessor :: GltfDoc -> ByteString -> Int -> Either Text [(Float, Float, Float, Float)]
+readWeightsAccessor doc binBytes idx = do
+  (acc, _bv, slice) <- sliceAccessor doc binBytes idx
+  let parser =
+        mapM (const ((,,,) <$> getFloatle <*> getFloatle <*> getFloatle <*> getFloatle)) [1 .. acc.accCount]
+  either
+    (\(_, _, e) -> Left (T.pack e))
+    (\(_, _, v) -> Right v)
+    (runGetOrFail parser (BL.fromStrict slice))
+
+-- | Parses a rigged GLTF_SEPARATE mesh including `JOINTS_0` and `WEIGHTS_0` skinning attributes.
+loadGltfSkinnedSeparate :: ByteString -> ByteString -> Either Text SkinnedMeshData
+loadGltfSkinnedSeparate gltfJson binBytes = do
+  doc <- either (Left . T.pack) Right (eitherDecodeStrict' gltfJson)
+  let allPrims = [p | GltfMesh ps <- doc.docMeshes, p <- ps]
+  case allPrims of
+    [] -> Left "glTF contains no mesh primitives"
+    (prim : _) -> do
+      posIdx <- maybe (Left "glTF missing POSITION") Right (Map.lookup "POSITION" prim.primAttributes)
+      positions <- map convertGltfPosRhToLh <$> readVec3Accessor doc binBytes posIdx
+      normals <- case Map.lookup "NORMAL" prim.primAttributes of
+        Just nIdx -> map (safeNormalize . convertGltfPosRhToLh) <$> readVec3Accessor doc binBytes nIdx
+        Nothing -> pure (replicate (length positions) (Vec3 0 1 0))
+      uvs <- case Map.lookup "TEXCOORD_0" prim.primAttributes of
+        Just tIdx -> readVec2Accessor doc binBytes tIdx
+        Nothing -> pure (replicate (length positions) (Vec2 0 0))
+      joints <- case Map.lookup "JOINTS_0" prim.primAttributes of
+        Just jIdx -> readJointsAccessor doc binBytes jIdx
+        Nothing -> pure (replicate (length positions) (0, 0, 0, 0))
+      weights <- case Map.lookup "WEIGHTS_0" prim.primAttributes of
+        Just wIdx -> readWeightsAccessor doc binBytes wIdx
+        Nothing -> pure (replicate (length positions) (1, 0, 0, 0))
+      rawIdx <- case prim.primIndices of
+        Just iIdx -> readIndexAccessor doc binBytes iIdx
+        Nothing -> pure [0 .. fromIntegral (length positions - 1)]
+      let verts = zipWith5 SkinnedVertexData positions normals uvs joints weights
+          flipCw (a : b : c : rest) = a : c : b : flipCw rest
+          flipCw xs = xs
+          aabb = case positions of
+            [] -> Aabb (Vec3 0 0 0) (Vec3 0 0 0)
+            (p : ps) -> foldl' (\(Aabb lo hi) v -> Aabb (v3Min lo v) (v3Max hi v)) (Aabb p p) ps
+          binUri = case doc.docBufferUris of
+            (u : _) -> Just u
+            [] -> Nothing
+      Right (SkinnedMeshData (V.fromList verts) (V.fromList (flipCw rawIdx)) aabb binUri)
+ where
+  zipWith5 f (a : as) (b : bs) (c : cs) (d : ds) (e : es) = f a b c d e : zipWith5 f as bs cs ds es
+  zipWith5 _ _ _ _ _ _ = []

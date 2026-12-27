@@ -182,7 +182,7 @@ parseDdsDx10 bs
     skip (128 - 32)
     dxgi <- getWord32le
     skip 16
-    pure (DdsImage w h mips dxgi BS.empty)
+    pure (DdsImage w h mips dxgi (BS.drop 148 bs))
 
 data HeightField = HeightField
   { hfWidth :: !Int

@@ -1,10 +1,13 @@
--- | Loads precompiled `static_pbr.{vert,frag}.{spv,reflect.json}` produced by `forge_cli cook-shd`.
+-- | Loads precompiled `{vert,frag,comp}.{spv,reflect.json}` produced by `forge_cli cook-shd`.
 module Ubx.Render.Shaders
   ( loadStaticPbrShaders
+  , loadGraphicsShaderPair
+  , loadComputeShader
   )
 where
 
 import Data.Aeson (eitherDecodeStrict')
+import Data.ByteString (ByteString)
 import Data.ByteString qualified as BS
 import Data.Text (Text)
 import Data.Text qualified as T
@@ -15,15 +18,16 @@ import System.Process (readProcessWithExitCode)
 import Ubx.Core.Schema (ShaderReflectArtifact (..), validateShaderArtifact)
 import Ubx.Render.Types (ShaderBinaryPair (..))
 
-loadPairFromDir :: Text -> FilePath -> IO (Either Text ShaderBinaryPair)
-loadPairFromDir label dir = do
-  let vSpv = dir </> "static_pbr.vert.spv"
-      vRef = dir </> "static_pbr.vert.reflect.json"
-      fSpv = dir </> "static_pbr.frag.spv"
-      fRef = dir </> "static_pbr.frag.reflect.json"
+loadGraphicsPairFromDir :: Text -> Text -> FilePath -> IO (Either Text ShaderBinaryPair)
+loadGraphicsPairFromDir baseName label dir = do
+  let n = T.unpack baseName
+      vSpv = dir </> (n <> ".vert.spv")
+      vRef = dir </> (n <> ".vert.reflect.json")
+      fSpv = dir </> (n <> ".frag.spv")
+      fRef = dir </> (n <> ".frag.reflect.json")
   exists <- and <$> mapM doesFileExist [vSpv, vRef, fSpv, fRef]
   if not exists
-    then pure (Left ("missing shader artifacts in " <> T.pack dir))
+    then pure (Left ("missing shader artifacts for " <> baseName <> " in " <> T.pack dir))
     else do
       vb <- BS.readFile vSpv
       vr <- BS.readFile vRef
@@ -36,23 +40,39 @@ loadPairFromDir label dir = do
         validateShaderArtifact fa fb
         Right (ShaderBinaryPair label vb fb va.sraEntryPoint fa.sraEntryPoint)
 
+loadComputeFromDir :: Text -> FilePath -> IO (Either Text (ByteString, Text))
+loadComputeFromDir baseName dir = do
+  let n = T.unpack baseName
+      cSpv = dir </> (n <> ".comp.spv")
+      cRef = dir </> (n <> ".comp.reflect.json")
+  exists <- and <$> mapM doesFileExist [cSpv, cRef]
+  if not exists
+    then pure (Left ("missing compute shader " <> baseName <> " in " <> T.pack dir))
+    else do
+      cb <- BS.readFile cSpv
+      cr <- BS.readFile cRef
+      pure $ do
+        ca <- either (Left . T.pack) Right (eitherDecodeStrict' @ShaderReflectArtifact cr)
+        validateShaderArtifact ca cb
+        Right (cb, ca.sraEntryPoint)
+
 findFirstExisting :: [FilePath] -> IO (Maybe FilePath)
 findFirstExisting [] = pure Nothing
 findFirstExisting (p : ps) = do
   ok <- doesFileExist p
   if ok then pure (Just p) else findFirstExisting ps
 
--- | Search `--spirv-dir` -> `tmp/latest/cooked_shaders` -> invoke `forge_cli cook-shd`.
-loadStaticPbrShaders :: Maybe FilePath -> FilePath -> IO (Either Text ShaderBinaryPair)
-loadStaticPbrShaders mSpirvDir projectRoot = do
+ensureCookedSuiteDir :: Maybe FilePath -> FilePath -> IO (Either Text (Text, FilePath))
+ensureCookedSuiteDir mSpirvDir projectRoot =
   case mSpirvDir of
-    Just dir -> loadPairFromDir "precompiled_spirv" dir
+    Just dir -> pure (Right ("precompiled_spirv", dir))
     Nothing -> do
       let cached = projectRoot </> "tmp" </> "latest" </> "cooked_shaders"
-      res <- loadPairFromDir "precompiled_spirv_cache" cached
-      case res of
-        Right pair -> pure (Right pair)
-        Left _ -> do
+      hasStatic <- doesFileExist (cached </> "static_pbr.vert.spv")
+      hasPostfx <- doesFileExist (cached </> "lookdev_postfx.comp.spv")
+      if hasStatic && hasPostfx
+        then pure (Right ("precompiled_spirv_cache", cached))
+        else do
           mForge <-
             findFirstExisting
               [ projectRoot </> "ubuntunux-engine-hs/ubuntunux_asset_manager/target/release/forge_cli"
@@ -77,7 +97,25 @@ loadStaticPbrShaders mSpirvDir projectRoot = do
                   ["cook-shd", "--suite-dir", shadersDir, "--out-dir", cached]
                   ""
               case code of
-                ExitSuccess -> loadPairFromDir "forge_cli_cooked_spirv" cached
+                ExitSuccess -> pure (Right ("forge_cli_cooked_spirv", cached))
                 ExitFailure n ->
                   pure (Left ("forge_cli cook-shd failed (" <> T.pack (show n) <> "): " <> T.pack err))
             _ -> pure (Left "could not locate forge_cli or static_pbr.slang")
+
+loadGraphicsShaderPair :: Text -> Maybe FilePath -> FilePath -> IO (Either Text ShaderBinaryPair)
+loadGraphicsShaderPair baseName mSpirvDir projectRoot = do
+  eDir <- ensureCookedSuiteDir mSpirvDir projectRoot
+  case eDir of
+    Left err -> pure (Left err)
+    Right (label, dir) -> loadGraphicsPairFromDir baseName label dir
+
+loadComputeShader :: Text -> Maybe FilePath -> FilePath -> IO (Either Text (ByteString, Text))
+loadComputeShader baseName mSpirvDir projectRoot = do
+  eDir <- ensureCookedSuiteDir mSpirvDir projectRoot
+  case eDir of
+    Left err -> pure (Left err)
+    Right (_, dir) -> loadComputeFromDir baseName dir
+
+-- | Search `--spirv-dir` -> `tmp/latest/cooked_shaders` -> invoke `forge_cli cook-shd`.
+loadStaticPbrShaders :: Maybe FilePath -> FilePath -> IO (Either Text ShaderBinaryPair)
+loadStaticPbrShaders = loadGraphicsShaderPair "static_pbr"

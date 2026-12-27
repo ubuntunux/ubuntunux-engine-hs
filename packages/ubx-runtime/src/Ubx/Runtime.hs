@@ -11,6 +11,7 @@ module Ubx.Runtime
   , module Ubx.Runtime.NetRollback
   , module Ubx.Runtime.Watchdog
   , module Ubx.Runtime.StudioServer
+  , module Ubx.Runtime.TlsStream
   )
 where
 
@@ -24,5 +25,6 @@ import Ubx.Runtime.RenderRing
 import Ubx.Runtime.SecurityCache
 import Ubx.Runtime.Shutdown
 import Ubx.Runtime.StudioServer
+import Ubx.Runtime.TlsStream
 import Ubx.Runtime.Watchdog
 import Ubx.Runtime.Watcher

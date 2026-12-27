@@ -34,6 +34,7 @@ library
     Ubx.Runtime.SecurityCache
     Ubx.Runtime.Shutdown
     Ubx.Runtime.StudioServer
+    Ubx.Runtime.TlsStream
     Ubx.Runtime.Watchdog
     Ubx.Runtime.Watcher
   build-depends:
@@ -48,6 +49,7 @@ library
     filepath >= 1.4,
     fsnotify >= 0.4,
     network >= 3.1,
+    process >= 1.6,
     ram >= 0.21,
     stm >= 2.5,
     text >= 2.0,
@@ -79,4 +81,5 @@ test-suite ubx-runtime-test
     time >= 1.11,
     tls >= 2.0,
     ubx-core-ids,
-    ubx-runtime
+    ubx-runtime,
+    vector >= 0.13

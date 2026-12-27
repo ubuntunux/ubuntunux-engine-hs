@@ -91,32 +91,30 @@ flowchart LR
 - **Exit Gate (확인됨):** `48/48` 단위 테스트, `30/30` 통합 러너 PASS(`tmp/20261228_030428_audit/summary.json`), `verify_engine.py` `3/3` PASS, `85 .hs`/`12,696 LOC`(최대 `530 LOC`, `TH 0%`, `unsafePerformIO 0%`), `studio --self-test` WS 왕복(`http_200`, `gen 2`), `game-next` 3패스 `SSIM = 1.0`, Rust `engine_cli offscreen-shot`으로 `dino-lancer-v` 단일 메시+텍스처 무변환 로드·렌더 PASS(`0.051 ms`, VVL `0/0`), `deploy.py` 바이트 동일 SHA-256 `5a894624...` & Linux 압축 해제 실행 PASS(`precompiled_spirv`, **VVL `0/0`**).
 - **미달 / 이관:** Studio `reports`는 고정값이며 `set_param` 튜닝 값이 게임에 반영되지 않음, Windows 빌드 미실시(호스트에 `x86_64-w64-mingw32-ghc` 미설치) → 7-A, 7-E, 7-G.
 
-### Phase 7: 게임 통합 & 실측 정직화 (계획)
-진행 순서: **7-A → 7-B → 7-C → 7-D → 7-E → 7-F** (7-G 보류). 게임 측 상세 항목은 호스트 [`dino-lancer-v/docs/IMPLEMENTATION_PLAN.md`](../../docs/IMPLEMENTATION_PLAN.md) §4.1을 따릅니다.
+### Phase 7: 게임 통합 & 실측 정직화 (통합 확정 계획)
+진행 순서: **7-A → 7-B → 7-C → 7-D → 7-E → 7-F → 7-G** (기존 Phase 1~6 미구현 항목 통합; **Windows `.exe` 크로스 빌드만 `x86_64-w64-mingw32-ghc` 미설치로 제외**). 게임 측 상세 항목은 호스트 [`dino-lancer-v/docs/IMPLEMENTATION_PLAN.md`](../../docs/IMPLEMENTATION_PLAN.md) §4.1을 따릅니다.
 
-- **7-A (계측 정직화):**
-  - `RenderRing`: 포화 대기·드롭 시간을 monotonic clock으로 누적해 `rrsTransferStallMs` 실측.
-  - `Watchdog`: 프레임 시간 리스트 기반 `sampleFromFrameTimes`(평균 fps·최대·p99) 추가.
+- **7-A (계측 정직화 & 제로-할당 렌더 링):**
+  - `RenderRing`: monotonic clock `rrsTransferStallMs` 실측 + **`Vector.Storable.Mutable` 2-Frame 고정 버퍼 덮어쓰기 & Async Transfer 제출 경로**(`ARCHITECTURE.md` 규약 충족).
+  - `Watchdog`: `sampleFromFrameTimes`(평균 fps·최대·p99) 추가.
   - `StudioServer`: `reports`를 최신 `tmp/<run>/summary.json`·`asset_db.json`·`dlv_lookdev_shot.json`에서 읽고 미존재 시 `null`.
   - `RenderGraph`: aliasing을 리소스 수명 구간 비중첩 분석으로 계산.
-  - `PlaytestEval`: 실제 봇 텔레메트리로 `PersonaResult` 계산.
+  - `PlaytestEval`: 실제 봇 행동 Shannon 엔트로피 & 이벤트 시각 차 `ImpactSync` 계산.
   - `metric_integrity` 러너 연동(`scripts/audit_metric_literals.py`).
-  - 게임 측 `PersonaBots`/`sim-balance`/`playtest-eval`/`replay-debug`/`phase5-playtest` 재구축은 `dino-lancer-v` §4.1 참조.
-  - **Exit Gate:** `metric_integrity` PASS(고정 리터럴 `0`), 실제 시뮬레이션 기반 리플레이 버그 격리.
-- **7-B (멀티 메시·머티리얼 렌더러):**
-  - `Ubx.Render.Vk.MeshCache`(신규, `Offscreen.hs` 600줄 보호)로 `diMeshPath`별 VB/IB 캐시 및 드로우별 바인딩.
-  - `.dds`(BC7/DX10, `.tail.dds` 밉테일 우선) 업로드 및 드로우별 디스크립터(없으면 base color factor).
-  - `.scene`+`.hfield` 읽기 계약(`ASSET_FORMAT_SPEC.md`)으로 정적 프롭 `DrawItem` 생성 및 `.hfield` 높이·홀마스크 `Spatial` 연동.
-  - 스왑체인 경로도 동일 `MeshCache` 공유.
-  - **Exit Gate:** 드로우 수 = 씬 엔티티 수, BBox `visible`, **VVL `0/0`**, Rust `engine_cli offscreen-shot` 교차 렌더 확장 PASS.
-- **7-C (`RenderGraph` 실행 연결 & GPU 패스):**
-  - `compileRenderGraph` 결과를 실제 Vulkan 패스 순서와 `Synchronization2` 배리어로 실행: `main_pbr → sprite_flipbook → lookdev_postfx → ui_overlay`.
-  - 공용 `lookdev_postfx.comp` compute 패스 실행(CPU `LookDevPostFx`는 골든 기준 유지).
-  - `sprite_2d.slang` 파이프라인으로 플립북 빌보드(12~15fps) 및 UI 쿼드(한글 폰트 아틀라스, 9-Slice) 렌더링.
-  - **Exit Gate:** GPU 대 CPU 포스트FX `SSIM ≥ 0.98`, VVL 동기화 오류 `0`, `1280×720` 평균 프레임 시간 실측(목표 `≤ 16.6 ms`).
-- **7-D (도메인 완성):** `dino-lancer-v` §4.1 7-D 참조(`CameraRig`, `MechaSkills`, 건물 파괴, 잔가 웨이브, `EpisodeFlow`).
-- **7-E (런타임 서비스 통합):**
-  - 오디오 장치 출력(`SDL.openAudioDevice` + `Ubx.Runtime.Audio`), 게임컨트롤러 입력, `--watch-layers` 실제 재로드(`< 300 ms`), `--studio-port`/`--live-link-port` 런타임 `TuningParam`/씬 반영, `--telemetry-out`(프레임별 CPU/GPU 시간 + `GHC.Stats` GC 정지).
-  - **Exit Gate:** 핫리로드 `< 300 ms` 실측, Studio 변경 다음 프레임 `SSIM` 변화, 실측 평균 `≥ 60 fps` & GC 최대 정지 기록, **VVL `0/0`**.
-- **7-F (완결 플레이테스트 & 재검증):** `dino-lancer-v` §4.1 7-F 참조(사용자 실플레이, `--input-script` 회귀, `deploy.py`/Rust 교차 검증 확장).
-- **7-G (후순위·보류):** 스킨드 메시(`skinned_pbr.slang`, `JOINTS_0`/`WEIGHTS_0`, 아마추어 애니메이션), 3인 Co-op·2-프로세스 UDP 롤백 실연결, Windows 빌드(MinGW GHC 필요), TLS 1.3 실 네트워크 스트리밍.
+  - **Exit Gate:** `metric_integrity` PASS(고정 리터럴 `0`), 실제 시뮬레이션 리플레이 버그 격리, 2-Frame 고정 버퍼 테스트 PASS.
+- **7-B (멀티 메시·머티리얼 렌더러 & 전 포맷 런타임 로더 — 완료):**
+  - `Ubx.Render.Vk.MeshCache` (`diMeshPath`별 VB/IB 캐시, `.dds` DX10/BC7 실 `vkCmdCopyBufferToImage` 업로드, `L1VramPool` 예산 집행, `mCol3` 실거리 기반 `ZeroPopLod` 히스테리시스).
+  - `Ubx.Core.Schema.AssetDocs` (`.scene`/`.matinst`/`.model`/`.fx`/`.hfield` 순수 파서 및 VFS 로더), `parseDdsDx10` 페이로드 보존 수정.
+  - **Exit Gate (실측):** `31/31` 러너 PASS(`tmp/20261228_035920_phase7b`), `9 draws / 1,236 tris`, `9/9` BBox `visible`, `0.048 ms`, **VVL `0/0`**, Rust `engine_cli` `ptera_wing`/`kaiju_bargas` 교차 렌더 PASS.
+- **7-C (`RenderGraph` 전체 실행 연결 & GPU 패스 — 완료):**
+  - `Ubx.Render.Vk.Graph{Assets,Pipes,Exec,OptLand,ExecOpt}` (전 파일 `≤ 598 LOC`), 코어 6패스 + 범용 옵션 4패스 `Synchronization2` 실행, `LookDevComputeParams` CPU 정밀 기준 추가.
+  - **Exit Gate (실측):** `32/32` 러너 PASS(`tmp/20261228_041631_phase7c`), `1280×720` **`0.028 ms` GPU / `0.698 ms` wall**, GPU vs CPU PostFX **`SSIM = 0.99995`**, 옵션 4패스(`hiz=4`, ocean/froxel/landscape `true`), **VVL `0/0`**.
+- **7-D (도메인 완성 + `Physics`/`Navigation`/`AgentAi` 실연동 — 완료):** `CameraRig`, `MechaSkills`, `EpisodeFlow` 신설(`IO 0%`, `≤ 474 LOC`), CCD/60틱 리와인드/12-iter PBD/`aStarGrid`/`AgentAi`/`BuildingState`+`CosmeticWorld` 실연동, `dlv-domain` **`8/8` PASS**, `ep01_full_episode.json` `BLAKE3` 결정론 일치.
+- **7-E (런타임 서비스 통합 — 완료):** `dlv-app` `App/{Audio,Live,Loop,Render,Ui}` 분리, `SDL.openAudioDevice`, `--watch-layers`/`--studio-port`/`--live-link-port`/`--telemetry-out`/`--input-script` 통합.
+  - **Exit Gate (실측):** headless **`346.3 fps` / `2.89 ms` CPU / `0.032 ms` GPU**, GC `2회`(5.52 ms), `postfx_film_vs_clean_ssim: 0.994`, windowed 30프레임 5단계 안전 종료, **VVL `0/0`**.
+- **7-F (완결 자동 플레이테스트 & 최종 재검증 — 완료 / 사용자 실플레이 대기):** `dlv_app_full_episode`(`ZoneCompleted` / `OutcomeVictory`, 진행 필름스트립 시각 확인), `deploy.py`(`dist/DinoLancerV.zip`, `20,764,551 B`, `precompiled_spirv`, VVL `0/0`).
+- **7-G (엔진 확장 기능 완결 — 완료):** `tyranno_lancer_rigged.gltf` + `SkinnedPipeline`(`SSIM=0.8625`, VVL `0/0`), 2-프로세스 UDP 롤백(`rollback_tick: 8`, 해시 수렴), OpenSSL `TLSv1.3` 실전송/`TLS 1.2` 거부(`rc13=0, rc12=1`).
+  - 스킨드 PBR(`skinned_pbr.slang`, glTF `JOINTS_0`/`WEIGHTS_0`, `Ubx.Render.Vk.SkinnedPipeline` 65-Bone SSBO) 다중 포즈 렌더·`SSIM`·**VVL `0/0`**.
+  - 3인 Co-op 로컬 3슬롯 + 2-프로세스 실제 UDP 롤백 해시 수렴 검증.
+  - 실 `TLS 1.3` 루프백 에셋 스트리밍(`openssl` 임시 인증서 + `Network.TLS` 서버/클라이언트, TLS 1.2 와이어 레벨 거부).
+  - **제외(환경 불가):** Windows `.exe` 크로스 빌드(`x86_64-w64-mingw32-ghc` 미설치).

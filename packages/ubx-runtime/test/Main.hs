@@ -5,6 +5,8 @@ import Data.ByteString qualified as BS
 import Data.ByteString.Char8 qualified as BC
 import Data.Either (isLeft, isRight)
 import Data.Time.Clock (diffUTCTime, getCurrentTime)
+import Data.Vector.Storable qualified as VS
+import Data.Word (Word8)
 import Network.TLS qualified as TLS
 import System.Directory (createDirectoryIfMissing, removeDirectoryRecursive)
 import System.FilePath ((</>))
@@ -119,8 +121,17 @@ main =
           rb.rsrRollbackTriggered @?= True
           rb.rsrUploadRejectedOversize @?= True
           rb.rsrUploadRejectedInvalidPlayer @?= True
-          let vOk = evaluateWatchdog defaultWatchdogThresholds (WatchdogSample 0 0.0 0 16.5 60.0)
+          let vOk = evaluateWatchdog defaultWatchdogThresholds (sampleFromFrameTimes 0 0.0 0 [16.5, 16.0, 16.2])
           vOk.wvOk @?= True
+          sfr <- newStorableFrameRing 4 (0 :: Word8)
+          p0 <- writeStorableRingSlot sfr (VS.fromList [1, 2, 3, 4])
+          p1 <- writeStorableRingSlot sfr (VS.fromList [9, 8, 7, 6])
+          p0 @?= 0
+          p1 @?= 1
+          snap0 <- readStorableRingSlot sfr 0
+          snap1 <- readStorableRingSlot sfr 1
+          VS.toList snap0 @?= [1, 2, 3, 4]
+          VS.toList snap1 @?= [9, 8, 7, 6]
       , testCase "StudioServer serves HTML and passes RFC 6455 WS roundtrip self-test" $ do
           res <- runStudioSelfTest "../.."
           res.sstOk @?= True
