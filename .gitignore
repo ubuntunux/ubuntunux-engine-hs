@@ -25,6 +25,7 @@ cabal.project.local~
 .ghc.environment.*
 .hie/
 .hls/
+.idea/
 
 # Python caches, virtualenvs & test artifacts
 __pycache__/
