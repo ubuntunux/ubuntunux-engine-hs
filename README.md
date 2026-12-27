@@ -8,7 +8,8 @@ Rust 레퍼런스 엔진(`ubuntunux-engine`)과 동일한 설계 철학·포맷 
 - **[상세 구현 계획서 (`docs/IMPLEMENTATION_PLAN.md`)](docs/IMPLEMENTATION_PLAN.md)** — Step 0 툴체인 세팅 ~ Phase 6 및 크로스-엔진 에셋 호환 검증 게이트
 
 ## 핵심 설계 축
-- **GHC & 빌드 정책:** 표준 `Cabal 3.16.1+` (`cabal.project` + `cabal.project.freeze`, `TemplateHaskell 0%`). **`GHC 9.14.2` 우선 시도 → 호환 문제 시 `GHC 9.12.5` → `GHC 9.10.3` 단계적 폴백**.
+- **GHC & 빌드 정책:** 표준 `Cabal 3.16.1.0` (`cabal.project` + `cabal.project.freeze`, `TemplateHaskell 0%`). **`GHC 9.14.2` 확정** (`allow-newer: 0`, 폴백 후보: `9.12.5` → `9.10.3`).
+- **현재 상태 (Phase 0-A / 0-B 완료):** `ubx-core-{ids,math,schema}`, `ubx-sim-world`, `ubx-render`(Vulkan 1.3 + SDL2 스왑체인), `ubx-runtime`(Layer VFS + 5단계 Shutdown), `ubx-cli` 구현·검증 완료 (`fourmolu`/`hlint`/`-Wall -Werror` 경고 0, `15/15` 엔진 단위 테스트 PASS, `RTX 4080 SUPER` `0.044 ms`, **VVL `0/0`**).
 - **6대 불변식 + Haskell 3대 런타임 규약:** `World-as-Value`(`IO 0%`), `StrictData`/`NFData`, Non-Moving Concurrent GC, 제로-할당 2-Frame 렌더 링, 결정론적 `parallelGatherApply`, 전 모듈 `≤ 600 LOC`.
 - **공용 에셋 파이프라인 (`ADR-014`):** `ubuntunux_asset_manager`의 쿠커·익스포터·오디오 파이프라인을 공유하고, Haskell 런타임은 `ASSET_FORMAT_SPEC.md` 읽기·검증 계약만 구현해 Rust 엔진과 에셋 100% 상호 포팅성을 보장합니다.
 

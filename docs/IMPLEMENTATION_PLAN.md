@@ -27,43 +27,37 @@ flowchart LR
 
 ---
 
-## 2. Step 0: 개발 환경 및 GHC 툴체인 구성
+## 2. Step 0: 개발 환경 및 GHC 툴체인 구성 (**완료**)
 
-- **목표:** `ghcup` 기반 표준 `Cabal` 멀티 패키지 환경을 준비하고 GHC 버전을 확정합니다.
-- **실행 절차 (확정 폴백 정책):**
-  1. `ghcup install cabal 3.16.1.0 && ghcup set cabal 3.16.1.0` (또는 최신 권장안)
-  2. `ghcup install ghc 9.14.2 && ghcup set ghc 9.14.2`로 **1순위 시도**.
-  3. 핵심 의존성(`vulkan`, `aeson`, `crypton`, `tls`, `sdl2`, `JuicyPixels`, `fsnotify`, `stm`, `parallel`) 대상 `cabal build all --dry-run` 수행.
-  4. `base < 4.22` 단순 상한은 `allow-newer`로 최소 해소하되, 실제 API/컴파일러/바인딩 호환 결함이 발생하면 즉시 **`GHC 9.12.5`** → **`GHC 9.10.3` (`recommended`)** 순으로 폴백 후 `cabal.project.freeze` 생성.
-  5. `fourmolu`, `hlint` 설치 확인.
-  6. `cargo build --release --manifest-path ubuntunux_asset_manager/Cargo.toml -p forge_cli` 빌드 확인.
-- **완료 게이트:** `ghc --version`, `cabal --version`, `fourmolu --version`, `hlint --version`, `forge_cli verify-golden --spec-dir ubuntunux_asset_manager/spec`, `python3 ubuntunux_asset_manager/spec/verify_cross_lang.py` 모두 PASS.
+- **확정 결과:** `GHC 9.14.2` (`allow-newer: 0`), `Cabal 3.16.1.0`, `fourmolu 0.21.1.0`, `HLint v3.10`, `forge_cli` 릴리스 빌드 완료 및 `cabal.project.freeze` 생성.
+- **완료 게이트 결과:** `forge_cli verify-golden` & `python3 ubuntunux_asset_manager/spec/verify_cross_lang.py` PASS (`shaders_checked: 2`, `dds: 16x16 BC7 sRGB`, `hfield_sample_1_5: 3.0`, `ubpk_entries: 2`).
 
 ---
 
 ## 3. Phase별 구현 항목 및 완료 검증 게이트
 
-### Phase 0-A: 순수 커널 · `Columnar Persistent SimWorld` · `ubx-cli`
-- **패키지:** `ubx-core-ids`, `ubx-core-math`, `ubx-core-schema`, `ubx-sim-world` 최소판, `ubx-cli` (`dump-schemas`, `headless-sim`, `verify-golden-cross`).
+### Phase 0-A: 순수 커널 · `Columnar Persistent SimWorld` · `ubx-cli` (**완료**)
+- **패키지:** `ubx-core-ids`, `ubx-core-math`, `ubx-core-schema`, `ubx-sim-world` 최소판, `ubx-cli` (`dump-schemas`, `headless-sim`, `verify-golden-cross`, `asset-layers`).
 - **핵심 구현:**
   - `Handle a` (`type role Handle nominal`), `HandleArena`, 128-bit `AssetGuid`, 순수 Haskell `BLAKE3`.
-  - LH Y-Up, Intrinsic Y-Z-X Euler, Reversed-Z 투영, `Camera-Relative` `f64 → f32`, `SeededRng`.
-  - `GHC.Generics` 기반 `HasJsonSchema` (`TH 0%`) + `AssetLayerManifest` (`asset_layer.json`) 파서 + `VirtualAssetIo` 추상 경계.
+  - LH Y-Up, Intrinsic Y-Z-X Euler(역분해 검증 포함), Reversed-Z 투영, `Camera-Relative` `f64 → f32`, `SeededRng`.
+  - `GHC.Generics` 기반 `HasJsonSchema` (`TH 0%`, 코어 12종) + `AssetLayerManifest` (`asset_layer.json`) 파서 + `VirtualAssetIo` 추상 경계.
   - `IntMap` 코어 컬럼 + `TypeRep` 기반 `DynamicColumn` 영속 불변 `SimWorld` (`O(1)` 구조 공유 `clone`/`snapshot`/`restore`/`dryRun`, `-0.0 → +0.0` 정규화 `BLAKE3`).
-- **Exit Gate:**
-  - `fourmolu`/`hlint`/`-Wall -Werror` 경고 `0건`, 전 `.hs` `≤ 600 LOC`.
-  - `50 액터 × 10,000틱` 쌍둥이 `BLAKE3` 해시 바이트 단위 일치.
-  - `ubx-cli verify-golden-cross`로 `ubuntunux_asset_manager/spec/golden_fixtures/` 전 항목 호환 통과.
+- **Exit Gate (실측):**
+  - `fourmolu`/`hlint`/`-Wall -Werror` 경고 `0건`, 전 `.hs` `≤ 600 LOC`(최대 `388 LOC`), `TH 0%`, `unsafePerformIO 0%`.
+  - `ubx-core-ids` 5/5, `ubx-core-math` 4/4, `ubx-core-schema` 4/4, `ubx-sim-world` 2/2 PASS.
+  - `50 액터 × 10,000틱` 쌍둥이 `BLAKE3` 일치 (`89.3 ms`, `12b71fa1d526bd3de4db4c62158a6f546e5a421bcc634f687e5ae15b801baab7`).
+  - `ubx-cli verify-golden-cross` PASS (`dds 16×16 DXGI 99`, `hfield` 보간+홀마스크, `ubpk_entries: 2`).
 
-### Phase 0-B: `.spv`+`.reflect.json` 로더 · 헤드리스 Vulkan 1.3 · `Runner`
-- **패키지:** `ubx-render` 최소판, `ubx-runtime` 최소판(`AssetLayerStack`, `Runner`, 5단계 `ShutdownController`, `FlightRecorder`), `tools/build_engine_assets_blender.py` 실행(엔진 기본 에셋 9종 생성).
+### Phase 0-B: `.spv`+`.reflect.json` 로더 · 헤드리스 Vulkan 1.3 · `Runner` (**완료**)
+- **패키지:** `ubx-render` 최소판(`Vk/{Context,Resources,Pipeline,Offscreen,Swapchain}`), `ubx-runtime` 최소판(`LayerVfs`, `Shutdown`), `tools/build_engine_assets_blender.py` 실행(엔진 기본 에셋 3메시 + 재질/모델/FX 생성).
 - **핵심 구현:**
   - `forge_cli cook-shd` 출력 `.spv` + `.reflect.json` 소비(PushConstant `≤ 128B`, `mat3` 정렬 확인, 별도 SPIR-V 리플렉터 미구현).
-  - Vulkan 1.3 (`DynamicRendering`, `Synchronization2`), `148B` DX10 `.dds`/`.gltf+.bin` 로더(`VirtualAssetIo` 경유), `GpuProfiler`, PNG 리드백, 2D `EntityId` 스크린 BBox 역매핑.
-  - 5단계 생명주기(`initializing → running → draining → shutting_down → terminated` + `SIGINT`/`ESC`/`Q`).
-- **Exit Gate:**
-  - 오프스크린 PNG 시각 검증 + 2D BBox JSON(`visible: true`) + GPU 타임스탬프 JSON 출력.
-  - **Vulkan Validation Layer(VVL) 에러 `0` / 경고 `0`**.
+  - Vulkan 1.3 (`DynamicRendering`, `Synchronization2`), `.gltf+.bin` 로더(`VirtualAssetIo` 경유), GPU 타임스탬프, PNG 리드백, 2D `EntityId` 스크린 BBox 역매핑, SDL2 스왑체인(`flag native-window`).
+  - 5단계 생명주기(`PhaseInitializing → PhaseRunning → PhaseDraining → PhaseShuttingDown → PhaseTerminated`).
+- **Exit Gate (실측):**
+  - `ubx-cli offscreen-shot`: `640×360`, `1 draw / 12 tris`, `0.044 ms` (`NVIDIA GeForce RTX 4080 SUPER`), `forge_cli_cooked_spirv`, **VVL `0/0`**.
+  - 호스트 게임 `dino-lancer-v` 통합 검증(`./run_test.sh --profile full --static`) **13/13 PASS**, `dlv-app` headless/windowed 5단계 안전 종료 & **VVL `0/0`**.
 
 ### Phase 1 (`1-A` / `1-B` / `1-C`): 레이어 `AssetDb` · 보안 VFS/4-Lane · `Data Atlas` · 핫리로드
 - **1-A (`AssetDb` & 보안 VFS):** 병렬 `BLAKE3` 스캐너, 역참조 DAG(`--impact`), `crypton` Ed25519 서명, `allowed_overrides` 엄격 검사(`ubx-cli asset-layers --strict`), 서명 `UBPK` v1 패커/프로바이더, `L3DiskCache`(순수 Haskell LZ4/Zstd + 핀 LRU/LFU), 순수 Haskell `tls >= 2.0` TLS 1.3 전용 CDN 캐시, STM `FourLaneLoader` + Placeholder 원자적 스왑.

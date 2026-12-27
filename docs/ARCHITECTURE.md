@@ -80,7 +80,7 @@ Rust에서 `clippy.toml`과 코딩 규율로 유지하던 핵심 제약이 Haske
 ### 3.2 GHC 버전 우선 시도 및 단계적 폴백 전략
 | 우선순위 | 버전 | 역할 및 전환 기준 |
 | :---: | :--- | :--- |
-| **1순위 (시도)** | **`GHC 9.14.2`** (`base-4.22`, `GHC2024`, latest) | 최신 코드젠·`SPECIALISE` 최적화·Non-Moving GC 개선 활용. `cabal build all --dry-run`에서 핵심 패키지(`vulkan`, `aeson`, `sdl2`, `JuicyPixels`, `fsnotify`) 경계 충돌 및 `allow-newer`로 해결 불가한 오류 여부 확인 |
+| **1순위 (확정)** | **`GHC 9.14.2`** (`base-4.22`, latest) | **검증 완료 (`allow-newer: 0`).** `vulkan-3.27`, `aeson-2.3.3.0`, `sdl2-2.5.6.1`, `JuicyPixels-3.3.10`, `lens-5.3.6`, `linear-1.23.3`, `tasty-1.5.5` 무수정 빌드 및 `cabal.project.freeze` 잠금 완료 (`fourmolu 0.21.1.0`, `HLint v3.10`). *(참고: `hlint 3.10`의 `ghc-lib-parser 9.12` 호환을 위해 Layer 2 `Vk/{Context,Pipeline}.hs`는 `-Wno-pattern-namespace-specifier`와 `pattern` 임포트 사용)* |
 | **2순위 (폴백)** | **`GHC 9.12.5`** (`base-4.21`, `GHC2024`) | `9.14.2`에서 생태계 호환성 이슈 발생 시 즉시 전환. 패치 릴리스가 성숙해 안정성·크로스 툴체인 호환성 우수 |
 | **3순위 (폴백)** | **`GHC 9.10.3`** (`base-4.20`, `recommended`) | `9.12.5`에서도 제3자 바인딩 또는 HLS(`2.14`) 제약이 발생할 경우 최후 안정 고정선 |
 
