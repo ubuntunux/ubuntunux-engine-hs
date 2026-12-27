@@ -1,0 +1,50 @@
+cabal-version: 3.4
+name: ubx-sim-world
+version: 0.1.0.0
+license: BSD-2-Clause
+build-type: Simple
+
+common warnings
+  default-language: GHC2021
+  default-extensions:
+    DeriveGeneric
+    DerivingStrategies
+    OverloadedRecordDot
+    OverloadedStrings
+    StrictData
+  ghc-options: -Wall -Werror -Wcompat -Widentities -Wredundant-constraints
+
+library
+  import: warnings
+  hs-source-dirs: src
+  exposed-modules:
+    Ubx.Sim.Registry
+    Ubx.Sim.World
+  build-depends:
+    aeson >= 2.1,
+    base >= 4.18 && < 5,
+    bytestring >= 0.11,
+    containers >= 0.6,
+    deepseq >= 1.4,
+    scientific >= 0.3,
+    text >= 2.0,
+    ubx-core-ids,
+    ubx-core-math,
+    ubx-core-schema
+
+test-suite ubx-sim-world-test
+  import: warnings
+  type: exitcode-stdio-1.0
+  hs-source-dirs: test
+  main-is: Main.hs
+  build-depends:
+    aeson,
+    base,
+    containers,
+    tasty,
+    tasty-hunit,
+    text,
+    ubx-core-ids,
+    ubx-core-math,
+    ubx-core-schema,
+    ubx-sim-world

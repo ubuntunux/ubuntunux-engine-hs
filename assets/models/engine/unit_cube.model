@@ -1,0 +1,24 @@
+{
+  "schema_version": 2,
+  "name": "unit_cube",
+  "mesh_path": "assets/meshes/engine/unit_cube.gltf",
+  "game_data_archetype_id": null,
+  "material_slots": [
+    {
+      "slot": "body",
+      "material_path": "assets/material_instances/engine/default_lit.matinst"
+    }
+  ],
+  "colliders": [
+    {
+      "shape": "box",
+      "extents": [
+        0.5,
+        0.5,
+        0.5
+      ],
+      "layer": "static"
+    }
+  ],
+  "sockets": []
+}

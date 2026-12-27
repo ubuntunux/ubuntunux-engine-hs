@@ -1,0 +1,46 @@
+cabal-version: 3.4
+name: ubx-core-ids
+version: 0.1.0.0
+license: BSD-2-Clause
+build-type: Simple
+
+common warnings
+  default-language: GHC2021
+  default-extensions:
+    DeriveGeneric
+    DerivingStrategies
+    OverloadedRecordDot
+    OverloadedStrings
+    StrictData
+  ghc-options: -Wall -Werror -Wcompat -Widentities -Wredundant-constraints
+
+library
+  import: warnings
+  hs-source-dirs: src
+  exposed-modules:
+    Ubx.Core.Ids
+    Ubx.Core.Ids.Blake3
+    Ubx.Core.Ids.Guid
+    Ubx.Core.Ids.Handle
+  build-depends:
+    aeson >= 2.1,
+    base >= 4.18 && < 5,
+    bytestring >= 0.11,
+    containers >= 0.6,
+    deepseq >= 1.4,
+    text >= 2.0
+
+test-suite ubx-core-ids-test
+  import: warnings
+  type: exitcode-stdio-1.0
+  hs-source-dirs: test
+  main-is: Main.hs
+  build-depends:
+    aeson,
+    base,
+    bytestring,
+    containers,
+    tasty,
+    tasty-hunit,
+    text,
+    ubx-core-ids

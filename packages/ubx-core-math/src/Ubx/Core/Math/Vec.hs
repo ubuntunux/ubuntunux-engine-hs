@@ -1,0 +1,309 @@
+module Ubx.Core.Math.Vec
+  ( Vec2 (..)
+  , Vec3 (..)
+  , Vec4 (..)
+  , Vec3D (..)
+  , Quat (..)
+  , Mat4 (..)
+  , v2Zero
+  , v3Zero
+  , v3One
+  , v3Right
+  , v3Up
+  , v3Forward
+  , v3Add
+  , v3Sub
+  , v3Scale
+  , v3Dot
+  , v3Cross
+  , v3LengthSq
+  , v3Length
+  , safeNormalize
+  , v3Lerp
+  , v3Min
+  , v3Max
+  , v3ToD
+  , v3dToF
+  , v3dSub
+  , v3dAdd
+  , mat4Identity
+  , mat4FromColumns
+  , mat4Mul
+  , mat4MulVec4
+  , mat4TransformPoint
+  , mat4ToColList
+  , mat4FromTranslation
+  , mat4FromScale
+  , quatIdentity
+  , quatMul
+  , quatNormalize
+  , quatToMat4
+  , canonicalizeFloat
+  , canonicalizeDouble
+  )
+where
+
+import Control.DeepSeq (NFData)
+import Data.Aeson (FromJSON (..), ToJSON (..))
+import Foreign.Ptr (castPtr)
+import Foreign.Storable (Storable (..))
+import GHC.Generics (Generic)
+
+data Vec2 = Vec2
+  { v2x :: {-# UNPACK #-} !Float
+  , v2y :: {-# UNPACK #-} !Float
+  }
+  deriving stock (Eq, Show, Generic)
+
+instance NFData Vec2
+instance ToJSON Vec2 where
+  toJSON (Vec2 x y) = toJSON [x, y]
+instance FromJSON Vec2 where
+  parseJSON v = do
+    xs <- parseJSON v
+    case xs of
+      [x, y] -> pure (Vec2 x y)
+      _ -> fail "Vec2 expects array of length 2"
+
+data Vec3 = Vec3
+  { v3x :: {-# UNPACK #-} !Float
+  , v3y :: {-# UNPACK #-} !Float
+  , v3z :: {-# UNPACK #-} !Float
+  }
+  deriving stock (Eq, Show, Generic)
+
+instance NFData Vec3
+instance ToJSON Vec3 where
+  toJSON (Vec3 x y z) = toJSON [x, y, z]
+instance FromJSON Vec3 where
+  parseJSON v = do
+    xs <- parseJSON v
+    case xs of
+      [x, y, z] -> pure (Vec3 x y z)
+      _ -> fail "Vec3 expects array of length 3"
+
+data Vec4 = Vec4
+  { v4x :: {-# UNPACK #-} !Float
+  , v4y :: {-# UNPACK #-} !Float
+  , v4z :: {-# UNPACK #-} !Float
+  , v4w :: {-# UNPACK #-} !Float
+  }
+  deriving stock (Eq, Show, Generic)
+
+instance NFData Vec4
+instance ToJSON Vec4 where
+  toJSON (Vec4 x y z w) = toJSON [x, y, z, w]
+instance FromJSON Vec4 where
+  parseJSON v = do
+    xs <- parseJSON v
+    case xs of
+      [x, y, z, w] -> pure (Vec4 x y z w)
+      _ -> fail "Vec4 expects array of length 4"
+
+data Vec3D = Vec3D
+  { vdX :: {-# UNPACK #-} !Double
+  , vdY :: {-# UNPACK #-} !Double
+  , vdZ :: {-# UNPACK #-} !Double
+  }
+  deriving stock (Eq, Show, Generic)
+
+instance NFData Vec3D
+
+data Quat = Quat
+  { qw :: {-# UNPACK #-} !Float
+  , qx :: {-# UNPACK #-} !Float
+  , qy :: {-# UNPACK #-} !Float
+  , qz :: {-# UNPACK #-} !Float
+  }
+  deriving stock (Eq, Show, Generic)
+
+instance NFData Quat
+
+-- | Column-major 4x4 matrix (64 bytes, matching Vulkan/GLSL/Slang & `ASSET_FORMAT_SPEC.md`).
+data Mat4 = Mat4
+  { mCol0 :: !Vec4
+  , mCol1 :: !Vec4
+  , mCol2 :: !Vec4
+  , mCol3 :: !Vec4
+  }
+  deriving stock (Eq, Show, Generic)
+
+instance NFData Mat4
+
+instance ToJSON Mat4 where
+  toJSON m = toJSON [m.mCol0, m.mCol1, m.mCol2, m.mCol3]
+
+instance FromJSON Mat4 where
+  parseJSON v = do
+    cols <- parseJSON v
+    case cols of
+      [c0, c1, c2, c3] -> pure (Mat4 c0 c1 c2 c3)
+      _ -> fail "Mat4 expects 4 column Vec4 arrays"
+
+instance Storable Vec4 where
+  sizeOf _ = 16
+  alignment _ = 4
+  peek ptr = do
+    let p = castPtr ptr
+    Vec4 <$> peekElemOff p 0 <*> peekElemOff p 1 <*> peekElemOff p 2 <*> peekElemOff p 3
+  poke ptr (Vec4 x y z w) = do
+    let p = castPtr ptr
+    pokeElemOff p 0 x
+    pokeElemOff p 1 y
+    pokeElemOff p 2 z
+    pokeElemOff p 3 w
+
+instance Storable Mat4 where
+  sizeOf _ = 64
+  alignment _ = 4
+  peek ptr = do
+    let p = castPtr ptr
+    Mat4 <$> peekElemOff p 0 <*> peekElemOff p 1 <*> peekElemOff p 2 <*> peekElemOff p 3
+  poke ptr (Mat4 c0 c1 c2 c3) = do
+    let p = castPtr ptr
+    pokeElemOff p 0 c0
+    pokeElemOff p 1 c1
+    pokeElemOff p 2 c2
+    pokeElemOff p 3 c3
+
+v2Zero :: Vec2
+v2Zero = Vec2 0 0
+
+v3Zero, v3One, v3Right, v3Up, v3Forward :: Vec3
+v3Zero = Vec3 0 0 0
+v3One = Vec3 1 1 1
+v3Right = Vec3 1 0 0
+v3Up = Vec3 0 1 0
+v3Forward = Vec3 0 0 1
+
+v3Add, v3Sub :: Vec3 -> Vec3 -> Vec3
+v3Add (Vec3 ax ay az) (Vec3 bx by bz) = Vec3 (ax + bx) (ay + by) (az + bz)
+v3Sub (Vec3 ax ay az) (Vec3 bx by bz) = Vec3 (ax - bx) (ay - by) (az - bz)
+
+v3Scale :: Float -> Vec3 -> Vec3
+v3Scale s (Vec3 x y z) = Vec3 (x * s) (y * s) (z * s)
+
+v3Dot :: Vec3 -> Vec3 -> Float
+v3Dot (Vec3 ax ay az) (Vec3 bx by bz) = ax * bx + ay * by + az * bz
+
+v3Cross :: Vec3 -> Vec3 -> Vec3
+v3Cross (Vec3 ax ay az) (Vec3 bx by bz) =
+  Vec3 (ay * bz - az * by) (az * bx - ax * bz) (ax * by - ay * bx)
+
+v3LengthSq :: Vec3 -> Float
+v3LengthSq v = v3Dot v v
+
+v3Length :: Vec3 -> Float
+v3Length = sqrt . v3LengthSq
+
+safeNormalize :: Vec3 -> Vec3
+safeNormalize v =
+  let lenSq = v3LengthSq v
+   in if lenSq > 1e-12 then v3Scale (1.0 / sqrt lenSq) v else v3Zero
+
+v3Lerp :: Vec3 -> Vec3 -> Float -> Vec3
+v3Lerp a b t = v3Add (v3Scale (1.0 - t) a) (v3Scale t b)
+
+v3Min, v3Max :: Vec3 -> Vec3 -> Vec3
+v3Min (Vec3 ax ay az) (Vec3 bx by bz) = Vec3 (min ax bx) (min ay by) (min az bz)
+v3Max (Vec3 ax ay az) (Vec3 bx by bz) = Vec3 (max ax bx) (max ay by) (max az bz)
+
+v3ToD :: Vec3 -> Vec3D
+v3ToD (Vec3 x y z) = Vec3D (realToFrac x) (realToFrac y) (realToFrac z)
+
+v3dToF :: Vec3D -> Vec3
+v3dToF (Vec3D x y z) = Vec3 (realToFrac x) (realToFrac y) (realToFrac z)
+
+v3dSub, v3dAdd :: Vec3D -> Vec3D -> Vec3D
+v3dSub (Vec3D ax ay az) (Vec3D bx by bz) = Vec3D (ax - bx) (ay - by) (az - bz)
+v3dAdd (Vec3D ax ay az) (Vec3D bx by bz) = Vec3D (ax + bx) (ay + by) (az + bz)
+
+mat4Identity :: Mat4
+mat4Identity =
+  Mat4
+    (Vec4 1 0 0 0)
+    (Vec4 0 1 0 0)
+    (Vec4 0 0 1 0)
+    (Vec4 0 0 0 1)
+
+mat4FromColumns :: Vec4 -> Vec4 -> Vec4 -> Vec4 -> Mat4
+mat4FromColumns = Mat4
+
+mat4MulVec4 :: Mat4 -> Vec4 -> Vec4
+mat4MulVec4 (Mat4 c0 c1 c2 c3) (Vec4 x y z w) =
+  Vec4
+    (c0.v4x * x + c1.v4x * y + c2.v4x * z + c3.v4x * w)
+    (c0.v4y * x + c1.v4y * y + c2.v4y * z + c3.v4y * w)
+    (c0.v4z * x + c1.v4z * y + c2.v4z * z + c3.v4z * w)
+    (c0.v4w * x + c1.v4w * y + c2.v4w * z + c3.v4w * w)
+
+mat4Mul :: Mat4 -> Mat4 -> Mat4
+mat4Mul a (Mat4 b0 b1 b2 b3) =
+  Mat4 (mat4MulVec4 a b0) (mat4MulVec4 a b1) (mat4MulVec4 a b2) (mat4MulVec4 a b3)
+
+mat4TransformPoint :: Mat4 -> Vec3 -> Vec3
+mat4TransformPoint m (Vec3 x y z) =
+  let r = mat4MulVec4 m (Vec4 x y z 1.0)
+   in Vec3 r.v4x r.v4y r.v4z
+
+mat4ToColList :: Mat4 -> [Float]
+mat4ToColList (Mat4 c0 c1 c2 c3) =
+  concatMap (\(Vec4 x y z w) -> [x, y, z, w]) [c0, c1, c2, c3]
+
+mat4FromTranslation :: Vec3 -> Mat4
+mat4FromTranslation (Vec3 x y z) =
+  Mat4
+    (Vec4 1 0 0 0)
+    (Vec4 0 1 0 0)
+    (Vec4 0 0 1 0)
+    (Vec4 x y z 1)
+
+mat4FromScale :: Vec3 -> Mat4
+mat4FromScale (Vec3 sx sy sz) =
+  Mat4
+    (Vec4 sx 0 0 0)
+    (Vec4 0 sy 0 0)
+    (Vec4 0 0 sz 0)
+    (Vec4 0 0 0 1)
+
+quatIdentity :: Quat
+quatIdentity = Quat 1 0 0 0
+
+quatMul :: Quat -> Quat -> Quat
+quatMul (Quat w1 x1 y1 z1) (Quat w2 x2 y2 z2) =
+  Quat
+    (w1 * w2 - x1 * x2 - y1 * y2 - z1 * z2)
+    (w1 * x2 + x1 * w2 + y1 * z2 - z1 * y2)
+    (w1 * y2 - x1 * z2 + y1 * w2 + z1 * x2)
+    (w1 * z2 + x1 * y2 - y1 * x2 + z1 * w2)
+
+quatNormalize :: Quat -> Quat
+quatNormalize q@(Quat w x y z) =
+  let mag = sqrt (w * w + x * x + y * y + z * z)
+   in if mag > 1e-6 then Quat (w / mag) (x / mag) (y / mag) (z / mag) else q
+
+quatToMat4 :: Quat -> Mat4
+quatToMat4 q =
+  let Quat w x y z = quatNormalize q
+      xx = x * x
+      yy = y * y
+      zz = z * z
+      xy = x * y
+      xz = x * z
+      yz = y * z
+      wx = w * x
+      wy = w * y
+      wz = w * z
+   in Mat4
+        (Vec4 (1 - 2 * (yy + zz)) (2 * (xy + wz)) (2 * (xz - wy)) 0)
+        (Vec4 (2 * (xy - wz)) (1 - 2 * (xx + zz)) (2 * (yz + wx)) 0)
+        (Vec4 (2 * (xz + wy)) (2 * (yz - wx)) (1 - 2 * (xx + yy)) 0)
+        (Vec4 0 0 0 1)
+
+canonicalizeFloat :: Float -> Float
+canonicalizeFloat f = if f == 0.0 then 0.0 else f
+{-# INLINE canonicalizeFloat #-}
+
+canonicalizeDouble :: Double -> Double
+canonicalizeDouble d = if d == 0.0 then 0.0 else d
+{-# INLINE canonicalizeDouble #-}

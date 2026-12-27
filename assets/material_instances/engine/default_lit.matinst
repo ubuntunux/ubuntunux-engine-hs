@@ -1,0 +1,7 @@
+{
+  "material_name": "slang/passes/static_pbr",
+  "material_parameters": {},
+  "dummy_placeholder": false,
+  "exporter": "blender_addon_v2",
+  "shader": "passes/static_pbr"
+}
