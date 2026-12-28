@@ -4,13 +4,15 @@ Rust 레퍼런스 엔진(`ubuntunux-engine`)과 동일한 설계 철학·포맷 
 
 ## 문서
 - **[에이전트 작업 규칙 (`AGENTS.md`)](AGENTS.md)** — 4단계 완료 게이트, 6대 핵심 불변식, Haskell 3대 런타임 규약, `ADR-001 ~ ADR-014` 포인터
-- **[아키텍처 설계서 (`docs/ARCHITECTURE.md`)](docs/ARCHITECTURE.md)** — 3-Project 통합 구조, 4계층 10-패키지 토폴로지, `Cabal`/`GHC 9.14.2` 폴백 정책, 5대 기술 난점 해법
-- **[상세 구현 계획서 (`docs/IMPLEMENTATION_PLAN.md`)](docs/IMPLEMENTATION_PLAN.md)** — Step 0 툴체인 세팅 ~ Phase 6 및 크로스-엔진 에셋 호환 검증 게이트
+- **[아키텍처 설계서 (`docs/ARCHITECTURE.md`)](docs/ARCHITECTURE.md)** — `v2.5`: 3-Project 통합 구조, 4계층 10-패키지 토폴로지, `Hybrid G-Buffer Deferred + Indirect + Bindless + Dual-Res TAAU+RCAS`, `StoneAge` 10대 그래픽스 패리티 매핑표, `ADR-001 ~ ADR-014`
+- **[상세 구현 계획서 (`docs/IMPLEMENTATION_PLAN.md`)](docs/IMPLEMENTATION_PLAN.md)** — `v2.5`: Step 0 ~ Post-Phase 6-B 기반 완료 감사표 & **Phase 7-A ~ Phase 10 (13개 서브-Phase) 프로덕션 완성 로드맵**
 
 ## 핵심 설계 축
 - **GHC & 빌드 정책:** 표준 `Cabal 3.16.1.0` (`cabal.project` + `cabal.project.freeze`, `TemplateHaskell 0%`). **`GHC 9.14.2` 확정** (`allow-newer: 0`, 폴백 후보: `9.12.5` → `9.10.3`).
-- **현재 상태 (Step 0 ~ Phase 7-G 구현 및 최종 검증 통과):** 4계층 10-패키지 + Phase 7(`StorableFrameRing`, `MeshCache`, `AssetDocs`, `Graph{Assets,Pipes,Exec,OptLand,ExecOpt}` 6+4패스, `SkinnedPipeline` 65-Bone SSBO, `TlsStream` OpenSSL TLS 1.3) 완결. `fourmolu`/`hlint`/`-Wall -Werror`/`metric_integrity` 0건, 호스트 `dino-lancer-v` 통합 **`34/34` 러너** (`tmp/20261228_043115_phase7_final`) · `verify_engine.py` **`3/3` PASS**, **`104 .hs` / `18,379 LOC`**, 최대 **`598 LOC`**, **`TH 0%`**, **`unsafePerformIO 0%`**, **VVL `0/0`**. *(Windows `.exe` 크로스 빌드만 `x86_64-w64-mingw32-ghc` 미설치로 제외)*
-- **6대 불변식 + Haskell 3대 런타임 규약:** `World-as-Value`(`IO 0%`), `StrictData`/`NFData`, Non-Moving Concurrent GC, 제로-할당 2-Frame 렌더 링, 결정론적 `parallelGatherApply`, 전 모듈 `≤ 600 LOC`.
+- **업스트림/레퍼런스 기준선 (`2026-12-28`):** `RustEngine3D @ 33629d9` · `StoneAge @ d2b7a9ab` · `ubuntunux-engine @ 38cde56` (`v2.5`) · `ubuntunux_asset_manager @ c119df9`.
+- **기반 완료 현황 (Step 0 ~ Post-Phase 6-B 초기 통합):** 4계층 10-패키지 + `StorableFrameRing`, `MeshCache`, 기본 `AssetDocs`, 헤드리스 6패스 포워드 `GraphExec` + 옵션 4패스 단독 스모크(`GraphExecOpt`), 단독 2포즈 `SkinnedPipeline`, OpenSSL 3.0.15 `TLSv1.3` 루프백, 2-프로세스 UDP 롤백까지 `fourmolu`/`hlint`/`-Wall -Werror`/`metric_integrity` `0건`, 호스트 `dino-lancer-v` 통합 **`34/34` 러너** (`tmp/20261228_043115_phase7_final`) · `verify_engine.py` **`3/3` PASS**, **`104 .hs` / `18,379 LOC`**, 최대 **`598 LOC`**, **`TH 0%`**, **`unsafePerformIO 0%`**, **VVL `0/0`**. *(Windows `.exe` 크로스 빌드만 `x86_64-w64-mingw32-ghc` 미설치로 제외)*
+- **다음 로드맵 (`v2.5` `Phase 7-A ~ Phase 10`, 13개 서브-Phase):** `Dual-Res RenderGraph`(`InternalRenderExtent ↔ DisplayOutputExtent`), `Hybrid 4-MRT G-Buffer Deferred + Hi-Z Indirect + Bindless + MaterialData SSBO`, Slang 서피스 7종, `Decal`/`CSM`/`DPSM`/`GTAO`/`SSR`/`SSGI`/동적 IBL, Compute `Bruneton Sky`/`Froxel Fog`/`FFT Ocean`·통합 `Water`/`Waterfall`, `TAAU+RCAS`(`Upscaler`)/`Bokeh DoF`/`Motion Blur`/`Bloom`/`God-Rays`/`AgX`·`ACES`+`32³` LUT/`16-Bit Retro`, 네이티브 `1.0x` UI/디버그 와이어 & `SceneLoader`, 분리형 공유 `.gltf` 애니 & Layer 1 `Ubx.Sim.Kits.Anim`, SAH `SpatialBvh`/`MotorKinematic`/`HitQuery`, `CosmeticWorld` GPU 파티클/`SDL.Audio`/`SDL.Input.GameController`, `.scenario`/`Persistence`/`ConsoleOverlay`/`PipelinedTwoFrameRing`을 완성하고 **`dino-lancer-v` 1v1 최소 샌드박스(`Phase 10`)**로 종단 검증한 뒤 본편 제작에 돌입합니다.
+- **6대 불변식 + Haskell 3대 런타임 규약:** `World-as-Value`(`IO 0%`), `StrictData`/`NFData`, Non-Moving Concurrent GC, 제로-할당 2-Frame `StorableFrameRing`, 결정론적 `parallelGatherApply`, 전 모듈 `≤ 600 LOC`.
 - **공용 에셋 파이프라인 (`ADR-014`):** `ubuntunux_asset_manager`의 쿠커·익스포터·오디오 파이프라인을 공유하고, Haskell 런타임은 `ASSET_FORMAT_SPEC.md` 읽기·검증 계약만 구현해 Rust 엔진과 에셋 100% 상호 포팅성을 보장합니다.
 
 ## 클론 및 공용 에셋 파이프라인 (`ubuntunux_asset_manager`)
@@ -36,7 +38,7 @@ git submodule update --init --recursive
   python3 ubuntunux_asset_manager/spec/verify_cross_lang.py --spec-dir ubuntunux_asset_manager/spec
   ```
 
-## 목표 워크스페이스 구조 (Phase 0-A ~ Phase 6)
+## 워크스페이스 구조 (기반 구현 완료 → `v2.5` Phase 7~10 확장 예정)
 
 ```text
 ubuntunux-engine-hs/

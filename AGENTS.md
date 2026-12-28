@@ -18,6 +18,8 @@
 2. **이식 전 재분석:**
    - 새 Phase나 모듈을 구현하기 전에 대응 Rust 크레이트(`sim_world`, `sim_kits`, `engine_render`, `engine_runtime`, `engine_cli`) 및 `ubuntunux_asset_manager/spec/` 최신 상태를 확인합니다.
    - 스키마나 포맷 차이가 발견되면 `docs/ARCHITECTURE.md`와 `docs/IMPLEMENTATION_PLAN.md`를 먼저 동기화한 뒤 코드를 작성합니다.
+- **현재 감사 기준선 (`2026-12-28`, `v2.5`):** `RustEngine3D @ 33629d9` (`67,081 LOC`) · `StoneAge @ d2b7a9ab` (`175,566 LOC`) · `ubuntunux-engine @ 38cde56` (`v2.5`) · `ubuntunux_asset_manager @ c119df9`
+
 3. **공용 에셋 매니저 단일 원천 (`ADR-014`):**
    - `ubuntunux_asset_manager/`는 언어 중립 공용 서브모듈입니다. 쿠커·익스포터·오디오 파이프라인을 Haskell로 중복 재작성하지 않고 `forge_cli` 및 Python 도구를 그대로 공유하며, Haskell 런타임은 `ASSET_FORMAT_SPEC.md`의 읽기·검증 계약만 구현합니다.
 
@@ -39,7 +41,8 @@
    - 단위 테스트만으로 끝내지 않고 현재 Phase에 맞는 실제 CLI/오프스크린/필름스트립/실입력 워치독 검증을 수행합니다.
    - **Phase 0-A:** `ubx-cli dump-schemas`, `headless-sim`, `verify-golden-cross` (`BLAKE3` 결정론 및 `golden_fixtures/` 바이트 호환).
    - **Phase 0-B ~ Phase 4:** `ubx-cli offscreen-shot` (PNG + 2D `EntityId` BBox JSON + Vulkan Validation Layer 에러/경고 `0/0`), `capture-filmstrip`, `atlas`, `livelink-test`, `audit_audio.py`.
-   - **Phase 5 ~ Phase 6:** 인터랙티브 실행, 4-Lane 스트레스, 3인 Co-op 롤백, `studio --self-test`, `game-next verify-e2e`, Rust `ubuntunux-engine` 교차 에셋 호환 테스트.
+   - **Phase 5 ~ Phase 6 / Post-Phase 6-B:** 인터랙티브 실행, 4-Lane 스트레스, 2/3인 Co-op UDP 롤백, `studio --self-test`, `game-next verify-e2e`, `TLS 1.3` 루프백, `metric_integrity`, Rust `ubuntunux-engine` 교차 에셋 호환 테스트.
+   - **Phase 7-A ~ Phase 10 (`v2.5` 프로덕션 엔진 & 최소 샌드박스 게이트):** `Dual-Res RenderGraph`(`InternalRenderExtent ↔ DisplayOutputExtent`), `Hybrid 4-MRT G-Buffer Deferred + Hi-Z Indirect + Bindless + MaterialData SSBO`, Slang 서피스 7종, `Decal`/`CSM`/`DPSM`/`GTAO`/`SSR`/`SSGI`/동적 IBL, Compute `Bruneton Sky`/`Froxel Fog`/`FFT Ocean`·통합 `Water`/`Waterfall`, `TAAU+RCAS`/`Upscaler`/`Bokeh DoF`/`Motion Blur`/`Bloom`/`God-Rays`/`AgX`·`ACES`+`32³` LUT/`16-Bit Retro`, `1.0x` 네이티브 UI/디버그 와이어 & `SceneLoader`, 분리형 공유 `.gltf` 애니 & Layer 1 `Ubx.Sim.Kits.Anim`, SAH `SpatialBvh`/`MotorKinematic`/`HitQuery`, `CosmeticWorld` GPU 파티클/`SDL.Audio`/`SDL.Input.GameController`, `.scenario`/`Persistence`/`ConsoleOverlay`/`PipelinedTwoFrameRing`, `dino-lancer-v` 1v1 최소 샌드박스 종단 관통(**VVL `0/0`**).
    - 모든 검증 산출물은 Git 무시 대상인 로컬 `tmp/<YYYYMMDD_HHMMSS>_<tag>/`에 보관하고, `ubuntunux_asset_manager/tools/cleanup_tmp_runs.py`로 자동 정리합니다(기본: `7일` / `20개` / `500 MB`, 최소 `1개` 유지).
 3. **변경 점검 · 문서 동기화 · 커밋 초안 작성 (`git commit` / `git push` 직접 실행 금지)**
    - 작업/Phase 완료 시 **`README.md`, `docs/ARCHITECTURE.md`, `docs/IMPLEMENTATION_PLAN.md` 및 호스트 게임 저장소 문서를 항상 함께 갱신**합니다.
@@ -58,7 +61,7 @@
 2. **World-as-Value & 엄격한 Sim/IO 분리:** Layer 0(`ubx-core-*`)과 Layer 1(`ubx-sim-*`) 타입에는 `IO`가 물리적으로 존재하지 않습니다(GPU·파일·시계·네트워크 의존성 `0%`). 전 모듈에 `StrictData` + 핵심 수치 `UNPACK` + `NFData`를 적용해 Lazy Thunk 누수를 차단합니다.
 3. **CPU-First Spatial Authority:** GPU 높이맵 캡처 의존 없이 `.hfield` (`hole_mask` 포함) + 평탄화 `CollisionBvh` 사이드카 위에서 헤드리스 시뮬레이션·네비게이션·카메라 충돌이 동일하게 동작합니다.
 4. **단일 진실 스키마 & Additive-Only (`TemplateHaskell 0%`):** `TemplateHaskell`을 전면 금지하고 `GHC2024` + `GHC.Generics` + `OverloadedRecordDot`만으로 `aeson` 직렬화(알 수 없는 키 무시)와 Draft 2020-12 `JsonSchema` 27종 이상을 단일 ADT에서 동시 생성합니다.
-5. **선언형 RenderGraph & `.spv`/`.reflect.json` 소비:** Vulkan 1.3(`DynamicRendering`, `Synchronization2`, `TimelineSemaphore`, Bindless) 런타임은 `forge_cli cook-shd`가 출력한 `.spv`와 `.reflect.json`만 소비해 파이프라인 레이아웃을 구성합니다(`push_constant ≤ 128B`, `mat3` 16B 정렬 검증).
+5. **선언형 Dual-Res RenderGraph & `.spv`/`.reflect.json` 소비 (`v2.5`):** Vulkan 1.3(`DynamicRendering`, `Synchronization2`, `TimelineSemaphore`, `Hybrid 4-MRT G-Buffer Deferred + Reversed-Z + Camera-Relative + Hi-Z GPU-Driven Indirect Draw + Bindless Set 0 + MaterialData SSBO + Forward Translucent`) 런타임은 `forge_cli cook-shd`가 출력한 `.spv`와 `.reflect.json`만 소비해 파이프라인 레이아웃을 구성합니다(`push_constant ≤ 128B`, `mat3` 16B 정렬 검증).
 6. **소형 파일(`≤ 600 LOC`) & 4계층 단방향 DAG:** 모든 `.hs` 모듈은 `600줄 이하`를 유지하며, `Layer 0 → Layer 1 → Layer 2 → Layer 3` 단방향 패키지 의존성만 허용합니다.
 
 ### Haskell 실시간 게임 엔진 3대 런타임 규약
@@ -76,16 +79,16 @@
 
 ### 확정 ADR-001 ~ ADR-014 포인터
 - **ADR-001:** 독립 저장소 + `/mnt/Workspace/StoneAge/resources` 및 `/mnt/Workspace/GoldenHammer` **읽기 전용** 참조
-- **ADR-002:** SPIR-V 단일 백엔드 + Slang-First(`slangc`) / Compute·LUT·PostFX GLSL(`glslangValidator`) 병행 (`forge_cli cook-shd` 출력 `.spv`+`.reflect.json` 소비)
-- **ADR-003:** 순수 Haskell 3D 공간 오디오 믹서 + `libvorbis` 얇은 메모리 디코더 + 하이브리드 `.bank`
+- **ADR-002:** SPIR-V 단일 백엔드 (`v2.5` 개정) + Slang-First(`slangc`, G-Buffer 4-MRT/반투명 서피스 및 신규) / Compute·라이팅·LUT·PostFX GLSL(`glslangValidator`) 병행 (`forge_cli cook-shd` 출력 `.spv`+`.reflect.json` 소비)
+- **ADR-003:** 순수 Haskell `Vector.Unboxed` 3D 공간 오디오 믹서 + 락프리 SPSC `Vector.Storable.Mutable` PCM 링 + `SDL.Audio` 스테레오 출력(`flag native-window`) + `libvorbis` 메모리 디코더(`flag system-vorbis`) + 하이브리드 `.bank`
 - **ADR-004:** 영속 불변 `Columnar Persistent Hybrid SimWorld` (`IntMap` 컬럼 + `TypeRep` 기반 `DynamicColumn` + `-0.0 → +0.0` 정규화 `BLAKE3`)
 - **ADR-005:** AI 주도 구현·검증 + 마일스톤 아키텍처 브리핑 & 리뷰
 - **ADR-006:** 리소스 제작 3원화(Blender `blender_addon_v2` / 스키마 JSON + 웹 `Data Atlas` / 선언형 `UiCore`) 및 4계층 10-패키지 토폴로지
-- **ADR-007:** 네이티브 Vulkan 1.3 우선 + `VirtualAssetIo`(`tls >= 2.0` TLS 1.3 + `crypton` Ed25519 + `BLAKE3` + Data-Only) + UDP `(Tick, PlayerId, InputFrame)` 롤백 경계
-- **ADR-008:** Hybrid `SimWorld` + 3단 결정론 멀티스레딩 + `Hi-Z Prepass + Clustered Forward+` + CPU `Camera-Relative Rendering` + 6대 진화형 NPC AI + 5장르 공통 규약
+- **ADR-007:** 네이티브 Vulkan 1.3 우선 + `VirtualAssetIo`(`Network.TLS`/OpenSSL 3.0.15 TLS 1.3 + `crypton` Ed25519 + `BLAKE3` + Data-Only) + UDP `(Tick, PlayerId, InputFrame)` 롤백 경계
+- **ADR-008:** Hybrid `SimWorld` + 3단 결정론 멀티스레딩(`StorableFrameRing` + `parallelGatherApply` + Dedicated Transfer `VkQueue`) + **`Hybrid 4-MRT G-Buffer Deferred (Reversed-Z, Camera-Relative) + Hi-Z Indirect + Bindless Set 0 + MaterialData SSBO + Slang 서피스 7종 + Deferred Decal + Compute GTAO/SSR/SSGI + 동적 큐브맵 IBL + Compute Bruneton Sky + Froxel Fog + Compute FFT Ocean/통합 Water·Waterfall + Dual-Res TAAU+RCAS(Upscaler) + Bokeh DoF/Motion Blur/CoD Tent Bloom/God-Rays/AgX·ACES+32³ LUT/Outline/16-Bit Retro + Forward Translucent`** + 6대 범용 NPC AI + 5장르 공통 규약
 - **ADR-009:** 고정 8페이즈 `SimPlugin`/`SimSchedule`, `BehaviorRegistry` 전략 핫스왑, 선언형 `RenderFeature` 노드, 세대 캐시형 `TuningParam a`
-- **ADR-010:** 3계층 스트리밍 캐시(`L3 Disk CAS` ↔ `L2 Epoch 큐` ↔ `L1 VRAM + Mip-Tail-First DDS`) + 4-Lane 로딩(바닥 안전 락) + 무튀김 LOD(`SSE ±10%`, `STBN`, `CDLOD`, `LOD0..3`/`HLOD`/Impostor)
-- **ADR-011:** AI 자가 검증 · 감각/재미 텔레메트리(`ImpactSync`, `LocomotionFeel`, `FunProxyReport`) · `TemporalFilmstrip`(`3×4` PNG + 2D BBox) · `FlightRecorder` 1틱 시간 여행 Diff
+- **ADR-010:** 3계층 스트리밍 캐시(`L3 Disk CAS` ↔ `L2 Epoch 큐` ↔ `L1 VRAM 블록 서브할당 풀 + Mip-Tail-First DDS`) + 4-Lane 로딩(바닥 안전 락) + 무튀김 LOD(`SSE ±10%`, `STBN`, `CDLOD`, `LOD0..3`/`HLOD`/Impostor)
+- **ADR-011:** AI 자가 검증 · 감각/재미 텔레메트리(`ImpactSync`, `LocomotionFeel`, `FunProxyReport`) · `TemporalFilmstrip` + 2D BBox · `FlightRecorder` 1틱 시간 여행 Diff · `metric_integrity`
 - **ADR-012:** `asset_layer.json` 기반 무복사 `[game, engine]` 오버레이 스택 + `allowed_overrides` + 배포 평탄화 + `blender_addon_v2/asset_layer.py` 익스포트 격리
 - **ADR-013:** 폐루프 프로시저럴 오디오(`supercollider-mcp` 오디션 → `.scd` NRT → Python Critic → `.scd` 수정 → `polish_audio` → `forge_cli cook-audio` → `audit_audio.py`)
-- **ADR-014:** **`ubuntunux_asset_manager` 공용 서브모듈 단일 원천** — 쿠킹·익스포트·스튜디오 UI 도구는 공용 서브모듈을 공유하고, Haskell 런타임은 `ASSET_FORMAT_SPEC.md`의 읽기·검증 계약만 구현해 Rust(`ubuntunux-engine`)와 에셋·`game_data` 100% 상호 포팅성을 보장
+- **ADR-014:** **`ubuntunux_asset_manager` 공용 서브모듈 단일 원천(Haskell 리더 전용 계약) · 범용 프레임워크 분리 & 프로덕션 파이프라인** — 특정 게임/라이프심 심볼 `ubx-sim-kits` 유입 차단, Layer 1 고정 틱 결정론 `Ubx.Sim.Kits.Anim`, 분리형 공유/리타게팅 `.gltf` 애니 클립(+단일 파일 겸용) & Blender 실계층 추출, `Ubx.Runtime.SceneLoader`
