@@ -15,8 +15,8 @@
 | :--- | :---: | :--- | :---: |
 | `RustEngine3D` | `2026-12-28` | `33629d9` (`33629d9c06af09763d7e525ba375a3b62f669b32`) | `67,081 LOC` (`src/`, 읽기 전용 업스트림) |
 | `StoneAge` | `2026-12-28` | `d2b7a9ab` (`d2b7a9abd659ca384889d5dbe1626f1ff50e2600`) | `175,566 LOC` (`src/`, 읽기 전용 업스트림) |
-| `ubuntunux-engine` | `2026-12-28` | `38cde56` (`v2.5` 로드맵 확정 기준) | Rust 레퍼런스 엔진 (`GoldenHammer @ a2cc57f`) |
-| `ubuntunux_asset_manager` | `2026-12-28` | `c119df9` | 공용 서브모듈 (언어 중립 계약/쿠커/셰이더) |
+| `ubuntunux-engine` | `2026-12-29` | `cb9c137` (`GoldenHammer @ abb9e6e` Phase 7~10 + `FullGraphicsRuntime` + `gh_app` 풀스택 완료) | Rust 레퍼런스 엔진 |
+| `ubuntunux_asset_manager` | `2026-12-29` | `3f27f99` (51종 셰이더 + `export_anim.py` + `core_schema/src/anim.rs` 마운트 완료) | 공용 서브모듈 (언어 중립 계약/쿠커/셰이더) |
 
 **프로덕션 전환 재감사 메모 (`2026-12-28`, `v2.5`):**
 - **기반 구축 완료 (`Phase 0~6` + `Post-Phase 6-B` 초기 통합):** `ubuntunux-engine-hs`와 `dino-lancer-v`는 **`104 .hs / 18,379 LOC`**(최대 `598 LOC`, `TemplateHaskell 0%`, `unsafePerformIO 0%`, `dlv-domain IO 0%`)로 결정론 `Columnar Persistent SimWorld`, `AssetDb`/`UBPK`/`ADR-012` 레이어 오버레이, `ADR-013` 오디오 파이프라인 연동, `StorableFrameRing`, `MeshCache`, 기본 `AssetDocs` 파서, 헤드리스 전용 6패스 포워드 `GraphExec` + 옵션 4패스 단독 스모크(`GraphExecOpt`), 단독 2포즈 `SkinnedPipeline`, 2-프로세스 UDP 롤백, OpenSSL 3.0.15 `TLS 1.3` 루프백 스트리밍까지 통합 러너 **`34/34` PASS · VVL `0/0`**을 달성했습니다.
@@ -178,15 +178,16 @@ ubuntunux-engine-hs/
     │       └── UiCore.hs         #   2-Pass, 둥근 ClipMask, 9-Slice, 포커스, [9-B] 줄바꿈/L10nCatalog
     ├── [Layer 2: Render & Runtime Shell — Vulkan 1.3 / Async IO / C FFI flag 격리]
     │   ├── ubx-render/           # Vulkan 1.3 DynamicRendering/Sync2, [7-A] RgExecutor/Allocator/Dedicated Transfer/Live AOV,
-    │   │                         # [7-B] Bindless/Indirect/GBuffer 4-MRT/DynamicSurface, [7-C] ShadowCsm/Decal/SsGi/LightProbe/DeferredLight,
+    │   │                         # [7-B] Arena/Bindless/Indirect/GBuffer 4-MRT/DynamicSurface, [7-C] ShadowCsm/Decal/SsGi/LightProbe/DeferredLight,
     │   │                         # [7-D] Atmosphere/FroxelFog/OceanWater/StylizedFx, [7-E] Upscaler(TAAU+RCAS)/MotionBlur/BokehDoF/BloomGodRays/TonemapGrade,
-    │   │                         # [7-F] UiOverlay/DebugWire, [9-B] ParticlesFx, SkinnedPipeline(65-Bone), Font(FreeType2 4×), Filmstrip, Turnaround
+    │   │                         # [7-F] UiOverlay/DebugWire, [9-B] ParticlesFx, [10-B] FullGfx{Types,Setup,Defaults,Record,Present,Runtime}(present_srgb),
+    │   │                         # SkinnedPipeline(65-Bone), Font(FreeType2 4×), Filmstrip, Turnaround
     │   └── ubx-runtime/          # Layered VFS/UBPK/L3 CAS/TLS 1.3(OpenSSL)/4-Lane, Watcher, LiveLink, StudioServer(WS),
     │                             # [7-F] SceneLoader, [9-B] AudioDevice(SPSC+SDL.Audio)/InputDevices(GameController+Mouse),
-    │                             # [9-C] Persistence/ConsoleOverlay/PipelinedTwoFrameRing(Runner), NetRollback, Watchdog
+    │                             # [9-C] Persistence/ConsoleOverlay/Runner(PipelinedTwoFrameRing), [10-C] RunnerTypes(onPreRender/TextInput/확장 RuntimeKey), NetRollback, Watchdog
     └── [Layer 3: Pipeline, CLI & Reference Slice]
-        ├── ubx-pipeline/         # Layered AssetDb(BLAKE3+Ed25519+DAG+UBPK), ForgeBridge, Cook3d(LOD0..3/HLOD)
-        ├── ubx-cli/              # engine_cli 1:1 서브커맨드 + graph-exec-test + verify-golden-cross
+        ├── ubx-pipeline/         # Layered AssetDb(BLAKE3+Ed25519+DAG+UBPK), ForgeBridge(cook-shd --source 37쌍), Cook3d(LOD0..3/HLOD)
+        ├── ubx-cli/              # engine_cli 1:1 서브커맨드 + phase7a..9c-verify + graph-exec-test + verify-golden-cross
         └── game-next/            # 범용성 교차 검증 슬라이스 (verify-e2e)
 ```
 
@@ -246,11 +247,12 @@ ubuntunux-engine-hs/
 
 ---
 
-## 8. SPIR-V 셰이더 파이프라인 규격 (`ADR-002` `v2.5`)
+## 8. SPIR-V 셰이더 파이프라인 규격 (`ADR-002` `v2.5` · `ubuntunux_asset_manager @ 3f27f99`)
 
-- **단일 백엔드:** `ubx-render`는 `forge_cli cook-shd`가 출력한 **`.spv` + `.reflect.json`만 소비**합니다 (`ubuntunux_asset_manager/shaders/` 단일 진실 원천).
-- **Slang-First (`shaders/slang/`):** 모든 신규/서피스/반투명 셰이더(`gbuffer_standard`, `gbuffer_skinned`, `gbuffer_triplanar`, `gbuffer_landscape_cdlod`, `gbuffer_foliage_wind`, `gbuffer_character_face`, `water_surface`, `forward_stylized_fx`, `fx_translucent`, `sprite_2d`).
-- **패스 독립형 Compute / 라이팅 / LUT / Post-FX GLSL (`shaders/glsl/`):** `generate_min_z`, `hiz_cull`, `gtao_bent_normal`, `ssr_trace`, `ssgi_trace`, `{convolve,prefilter,blend}_cube_map`, `deferred_lighting`, Bruneton `atmosphere/*.comp`, `froxel_fog`, `fft_ocean`, `particle_sim`, `taau_resolve`, `rcas_hdr`, `motion_blur`, `bokeh_dof`, `bloom_dual_filter`, `god_rays`, `auto_exposure`, `tonemap_grade`, `stylized_outline`, `retro_16bit`, `lookdev_postfx`.
+- **단일 백엔드:** `ubx-render`는 `forge_cli cook-shd`가 출력한 **`.spv` + `.reflect.json`만 소비**합니다 (`ubuntunux_asset_manager/shaders/` **51종 파일** 이미 마운트 완료).
+- **Slang-First (`shaders/slang/`):** `gbuffer_{standard,skinned,triplanar,landscape_cdlod,foliage_wind,character_face}`, `water_surface`, `forward_stylized_fx`, `fx_translucent`, `sprite_2d`, `debug_wire`, `static_pbr`, `skinned_pbr`, `landscape_cdlod`.
+- **패스 독립형 Compute / 라이팅 / LUT / Post-FX GLSL (`shaders/glsl/`):** `generate_min_z`, `hiz_cull`, `deferred_decal`, `gtao_bent_normal`, `ssr_trace`, `ssgi_trace`, `{blend,convolve,prefilter}_cube_map`, `deferred_lighting`, **`deferred_lighting_hdr`**, `atmo_{transmittance,irradiance,scattering,sky_composite,deferred_composite}`, `froxel_{inject,integrate}`, `fft_ocean_spectrum`, `particle_sim`, `aov_inspector`, `taau_resolve`, `rcas_hdr`, `motion_blur`, `bokeh_dof`, `bloom_dual_filter`, `god_rays`, `auto_exposure`, `tonemap_grade`, `stylized_outline`, `retro_16bit`, `lookdev_postfx`.
+- **실시간 `full_gfx/` 35종 번들링 & `forge_cli` 호출 규칙:** `forge_cli cook-shd --suite-dir`는 Phase 3 구 13종만 컴파일하므로, `Ubx.Pipeline.ForgeBridge` 및 `dlv-cli export-shaders`는 **`forge_cli cook-shd --source`** 개별 호출로 **`static_pbr.{vert,frag}` + `shaders/spirv/full_gfx/` 35종**(총 **37쌍 `.spv`+`.reflect.json`**)을 생성합니다.
 - **공통 쿠킹 불변식:** PushConstant `≤ 128 bytes`, `mat3` 16B 정렬, `.reflect.json` 바인딩 자동 검증, `verify_cross_lang.py` 교차 검증.
 
 ---
@@ -299,6 +301,7 @@ flowchart LR
   - `RT2` (`SceneNormal`): World Normal + `ShadingModelId`(`DefaultLit`, `Subsurface/Face`, `Foliage`, `Stylized/Toon`, `Unlit`)
   - `RT3` (`SceneVelocity`, `RG16F`): CPU `f64` `Camera-Relative` 차분 + 이전 프레임 본/바람 변위 기반 정밀 2D 모션 벡터
   - `SceneDepth` (`D32_SFLOAT`): Reversed-Z 깊이
+- **통합 실시간 `FullGraphicsRuntime` & `present_srgb` (`Phase 10-B`):** `windowed`/`headless` 모두 단일 `FullGraphicsRuntime` 경로로 **Linear-HDR `deferred_lighting_hdr.comp` + `atmo_deferred_composite.comp`** 및 전 현대 그래픽스 옵션을 기본 활성화(`retro_16bit`만 기본 OFF)하며, **`VK_FORMAT_B8G8R8A8_SRGB` 스왑체인 이중 감마 방지용 `present_srgb` 스테이징 복사/블릿**을 거칩니다. `RuntimeApp::onPreRender` 훅(`Phase 10-C`)을 통해 라이브 스키닝 SSBO, 무기 소켓, `.fx` 파티클 버스트, 커스텀 리본 정점, 데칼, 동적 라이트, `extraHudLabels`, `debugWires`를 매 프레임 주입합니다.
 - **이중 해상도 & 업스케일러 경계:** `InternalRenderExtent`(`0.5x~1.0x`) → `TAAU + RCAS` (`Ubx.Render.Upscaler` 경계로 `FSR 2/3`/`XeSS`/`DLSS` 플러그형 확장) → `DisplayOutputExtent`(`1.0x` 네이티브 한글 UI/폰트 블러 `0%`).
 - **전역 `Set 0` Bindless & `MaterialData` SSBO:** 128B PushConstant 한계를 돌파하고 드로우별 DescriptorSet 폭발을 제거.
 - **모듈형 Compute Post-FX 체인:** `Velocity Motion Blur`, 5-tap 오토포커스+수동/`.scenario`/틸트시프트 + 12-tap Vogel `Bokeh DoF`, Karis + CoD Dual-Filter 5-Mip Tent `Bloom`, 방사형 `God-Rays`, 로그 루마 `Auto-Exposure`, `AgX Punchy`/`ACES Filmic`, `32³` LUT, Vignette, Sobel `Stylized Ink Outline`, `16-Bit Retro Pixel-Art`, 및 호스트 특촬 옵션(할로겐 색온도/할레이션/Wang 35mm 그레인/플래시 감소 클램프).
