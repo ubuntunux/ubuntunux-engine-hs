@@ -3,6 +3,8 @@ module Ubx.Render.Shaders
   ( loadStaticPbrShaders
   , loadGraphicsShaderPair
   , loadComputeShader
+  , loadOrCookShaderSource
+  , loadAovInspectorShader
   )
 where
 
@@ -11,9 +13,9 @@ import Data.ByteString (ByteString)
 import Data.ByteString qualified as BS
 import Data.Text (Text)
 import Data.Text qualified as T
-import System.Directory (createDirectoryIfMissing, doesFileExist)
+import System.Directory (createDirectoryIfMissing, doesFileExist, getModificationTime)
 import System.Exit (ExitCode (..))
-import System.FilePath ((</>))
+import System.FilePath (replaceExtension, (</>))
 import System.Process (readProcessWithExitCode)
 import Ubx.Core.Schema (ShaderReflectArtifact (..), validateShaderArtifact)
 import Ubx.Render.Types (ShaderBinaryPair (..))
@@ -119,3 +121,91 @@ loadComputeShader baseName mSpirvDir projectRoot = do
 -- | Search `--spirv-dir` -> `tmp/latest/cooked_shaders` -> invoke `forge_cli cook-shd`.
 loadStaticPbrShaders :: Maybe FilePath -> FilePath -> IO (Either Text ShaderBinaryPair)
 loadStaticPbrShaders = loadGraphicsShaderPair "static_pbr"
+
+-- | Load a single shader `.spv` from `mSpirvDir` or `tmp/latest/cooked_shaders`,
+-- invoking `forge_cli cook-shd --source` on demand if missing or stale.
+loadOrCookShaderSource ::
+  Maybe FilePath ->
+  FilePath ->
+  FilePath ->
+  Text ->
+  Maybe Text ->
+  Maybe FilePath ->
+  FilePath ->
+  IO (Either Text ByteString)
+loadOrCookShaderSource mSpirvDir projectRoot relShaderPath stage mEntryPoint mIncludeRel spvFileName = do
+  mExplicit <- case mSpirvDir of
+    Nothing -> pure Nothing
+    Just dir -> do
+      let p = dir </> spvFileName
+      ok <- doesFileExist p
+      pure (if ok then Just p else Nothing)
+  case mExplicit of
+    Just p -> Right <$> BS.readFile p
+    Nothing -> do
+      mSource <-
+        findFirstExisting
+          [ projectRoot </> "ubuntunux-engine-hs/ubuntunux_asset_manager/shaders" </> relShaderPath
+          , projectRoot </> "ubuntunux_asset_manager/shaders" </> relShaderPath
+          ]
+      let cachedDir = projectRoot </> "tmp" </> "latest" </> "cooked_shaders"
+          cachedSpv = cachedDir </> spvFileName
+          cachedRef = cachedDir </> replaceExtension spvFileName ".reflect.json"
+      hasCached <- doesFileExist cachedSpv
+      isFresh <- case (hasCached, mSource) of
+        (True, Just src) -> do
+          tCache <- getModificationTime cachedSpv
+          tSrc <- getModificationTime src
+          pure (tCache >= tSrc)
+        (True, Nothing) -> pure True
+        _ -> pure False
+      if isFresh
+        then Right <$> BS.readFile cachedSpv
+        else case mSource of
+          Nothing -> pure (Left ("could not locate shader source: " <> T.pack relShaderPath))
+          Just srcPath -> do
+            mForge <-
+              findFirstExisting
+                [ projectRoot </> "ubuntunux-engine-hs/ubuntunux_asset_manager/target/release/forge_cli"
+                , projectRoot </> "ubuntunux_asset_manager/target/release/forge_cli"
+                , "/mnt/Workspace/ubuntunux_asset_manager/target/release/forge_cli"
+                ]
+            case mForge of
+              Nothing -> pure (Left "could not locate forge_cli binary")
+              Just forgeBin -> do
+                createDirectoryIfMissing True cachedDir
+                let shadersRoot =
+                      if "ubuntunux-engine-hs" `T.isInfixOf` T.pack srcPath
+                        then projectRoot </> "ubuntunux-engine-hs/ubuntunux_asset_manager/shaders"
+                        else projectRoot </> "ubuntunux_asset_manager/shaders"
+                    epArgs = maybe [] (\ep -> ["--entry-point", T.unpack ep]) mEntryPoint
+                    incArgs = maybe [] (\inc -> ["--include-dir", shadersRoot </> inc]) mIncludeRel
+                    args =
+                      ["cook-shd", "--source", srcPath, "--stage", T.unpack stage]
+                        <> epArgs
+                        <> incArgs
+                        <> ["--out-spv", cachedSpv, "--out-reflect", cachedRef]
+                (code, _out, err) <- readProcessWithExitCode forgeBin args ""
+                case code of
+                  ExitSuccess -> Right <$> BS.readFile cachedSpv
+                  ExitFailure n ->
+                    pure
+                      ( Left
+                          ( "forge_cli cook-shd --source failed ("
+                              <> T.pack (show n)
+                              <> "): "
+                              <> T.pack err
+                          )
+                      )
+
+-- | Load or cook `shaders/glsl/postfx/aov_inspector.comp` (`Phase 7-A`).
+loadAovInspectorShader :: Maybe FilePath -> FilePath -> IO (Either Text ByteString)
+loadAovInspectorShader mSpirvDir projectRoot =
+  loadOrCookShaderSource
+    mSpirvDir
+    projectRoot
+    "glsl/postfx/aov_inspector.comp"
+    "comp"
+    Nothing
+    Nothing
+    "aov_inspector.comp.spv"

@@ -26,13 +26,14 @@ import Data.Text (Text)
 import Data.Text qualified as T
 import Data.Text.Encoding qualified as TE
 import Data.Vector qualified as V
-import Data.Word (Word32)
+import Data.Word (Word32, Word64)
 import Foreign.Ptr (Ptr, castPtr, freeHaskellFunPtr, nullPtr)
 import System.IO (hPutStrLn, stderr)
 import Ubx.Render.Types (RendererConfig (..), ValidationCounters (..))
 import Vulkan.CStruct (peekCStruct)
 import Vulkan.CStruct.Extends (SomeStruct (..), pattern (:&), pattern (::&))
 import Vulkan.Core10 qualified as Vk
+import Vulkan.Core12 qualified as Vk12
 import Vulkan.Core13 qualified as Vk13
 import Vulkan.Extensions.VK_EXT_debug_utils qualified as Debug
 import Vulkan.Extensions.VK_KHR_swapchain qualified as Swap
@@ -54,9 +55,17 @@ data VkContext = VkContext
   , vcMemProps :: !Vk.PhysicalDeviceMemoryProperties
   , vcTimestampPeriodNs :: !Double
   , vcGraphicsQueueFamily :: !Word32
+  , vcTransferQueueFamily :: !Word32
+  , vcHasDedicatedTransfer :: !Bool
+  , vcBindlessSupported :: !Bool
+  , vcDrawIndirectCountSupported :: !Bool
   , vcDevice :: !Vk.Device
   , vcGraphicsQueue :: !Vk.Queue
+  , vcTransferQueue :: !Vk.Queue
   , vcCommandPool :: !Vk.CommandPool
+  , vcTransferCommandPool :: !Vk.CommandPool
+  , vcTransferTimelineSem :: !Vk.Semaphore
+  , vcTransferTimelineVal :: !(IORef Word64)
   }
 
 createVkContext :: RendererConfig -> [ByteString] -> Bool -> IO (Either Text VkContext)
@@ -138,11 +147,37 @@ createVkContext cfg extraSurfaceExts enableSwapchain = do
           pure (Left "no Vulkan 1.3 graphics queue physical device found")
         Just gi -> do
           let qFam = fromMaybe 0 (gpuQfam gi)
+              tFam = fromMaybe qFam (gpuDedicatedTfam gi)
+              hasDedicatedTransfer = tFam /= qFam
               qInfo :: Vk.DeviceQueueCreateInfo '[]
               qInfo =
                 zero
                   { Vk.queueFamilyIndex = qFam
                   , Vk.queuePriorities = V.singleton 1.0
+                  }
+              tInfo :: Vk.DeviceQueueCreateInfo '[]
+              tInfo =
+                zero
+                  { Vk.queueFamilyIndex = tFam
+                  , Vk.queuePriorities = V.singleton 0.5
+                  }
+              queueCreateInfos =
+                if hasDedicatedTransfer
+                  then V.fromList [SomeStruct qInfo, SomeStruct tInfo]
+                  else V.singleton (SomeStruct qInfo)
+              v11Features :: Vk12.PhysicalDeviceVulkan11Features
+              v11Features = zero {Vk12.shaderDrawParameters = True}
+              v12Features :: Vk12.PhysicalDeviceVulkan12Features
+              v12Features =
+                zero
+                  { Vk12.timelineSemaphore = True
+                  , Vk12.drawIndirectCount = True
+                  , Vk12.descriptorIndexing = True
+                  , Vk12.runtimeDescriptorArray = True
+                  , Vk12.shaderSampledImageArrayNonUniformIndexing = True
+                  , Vk12.descriptorBindingPartiallyBound = True
+                  , Vk12.descriptorBindingSampledImageUpdateAfterBind = True
+                  , Vk12.descriptorBindingVariableDescriptorCount = True
                   }
               v13Features :: Vk13.PhysicalDeviceVulkan13Features
               v13Features =
@@ -154,23 +189,49 @@ createVkContext cfg extraSurfaceExts enableSwapchain = do
                 if enableSwapchain
                   then V.singleton Swap.KHR_SWAPCHAIN_EXTENSION_NAME
                   else V.empty
-              devInfo :: Vk.DeviceCreateInfo '[Vk13.PhysicalDeviceVulkan13Features]
+              devInfo ::
+                Vk.DeviceCreateInfo
+                  '[ Vk12.PhysicalDeviceVulkan11Features
+                   , Vk12.PhysicalDeviceVulkan12Features
+                   , Vk13.PhysicalDeviceVulkan13Features
+                   ]
               devInfo =
                 zero
-                  { Vk.queueCreateInfos = V.singleton (SomeStruct qInfo)
+                  { Vk.queueCreateInfos = queueCreateInfos
                   , Vk.enabledExtensionNames = devExts
+                  , Vk.enabledFeatures = Just (zero {Vk.multiDrawIndirect = True})
                   }
-                  ::& v13Features
+                  ::& v11Features
+                    :& v12Features
+                    :& v13Features
                     :& ()
           dev <- Vk.createDevice (gpuDev gi) devInfo Nothing
           queue <- Vk.getDeviceQueue dev qFam 0
+          tQueue <- if hasDedicatedTransfer then Vk.getDeviceQueue dev tFam 0 else pure queue
           let poolInfo :: Vk.CommandPoolCreateInfo '[]
               poolInfo =
                 zero
                   { Vk.queueFamilyIndex = qFam
                   , Vk.flags = Vk.COMMAND_POOL_CREATE_RESET_COMMAND_BUFFER_BIT
                   }
+              tPoolInfo :: Vk.CommandPoolCreateInfo '[]
+              tPoolInfo =
+                zero
+                  { Vk.queueFamilyIndex = tFam
+                  , Vk.flags = Vk.COMMAND_POOL_CREATE_RESET_COMMAND_BUFFER_BIT
+                  }
           pool <- Vk.createCommandPool dev poolInfo Nothing
+          tPool <- Vk.createCommandPool dev tPoolInfo Nothing
+          let semTypeInfo :: Vk12.SemaphoreTypeCreateInfo
+              semTypeInfo =
+                zero
+                  { Vk12.semaphoreType = Vk12.SEMAPHORE_TYPE_TIMELINE
+                  , Vk12.initialValue = 0
+                  }
+              semInfo :: Vk.SemaphoreCreateInfo '[Vk12.SemaphoreTypeCreateInfo]
+              semInfo = zero ::& semTypeInfo :& ()
+          tSem <- Vk.createSemaphore dev semInfo Nothing
+          tValRef <- newIORef (0 :: Word64)
           memProps <- Vk.getPhysicalDeviceMemoryProperties (gpuDev gi)
           props <- Vk.getPhysicalDeviceProperties (gpuDev gi)
           let period = realToFrac (Vk.timestampPeriod (Vk.limits props)) :: Double
@@ -187,26 +248,43 @@ createVkContext cfg extraSurfaceExts enableSwapchain = do
                 , vcMemProps = memProps
                 , vcTimestampPeriodNs = period
                 , vcGraphicsQueueFamily = qFam
+                , vcTransferQueueFamily = tFam
+                , vcHasDedicatedTransfer = hasDedicatedTransfer
+                , vcBindlessSupported = True
+                , vcDrawIndirectCountSupported = True
                 , vcDevice = dev
                 , vcGraphicsQueue = queue
+                , vcTransferQueue = tQueue
                 , vcCommandPool = pool
+                , vcTransferCommandPool = tPool
+                , vcTransferTimelineSem = tSem
+                , vcTransferTimelineVal = tValRef
                 }
 
 data GpuCandidate = GpuCandidate
   { gpuDev :: !Vk.PhysicalDevice
   , gpuType :: !Vk.PhysicalDeviceType
   , gpuQfam :: !(Maybe Word32)
+  , gpuDedicatedTfam :: !(Maybe Word32)
   }
 
 inspectGpu :: Vk.PhysicalDevice -> IO GpuCandidate
 inspectGpu pd = do
   props <- Vk.getPhysicalDeviceProperties pd
   qfams <- Vk.getPhysicalDeviceQueueFamilyProperties pd
-  let matchIdx =
+  let indexed = zip [0 :: Word32 ..] (V.toList qfams)
+      matchGfx =
         find
           (\(_, qp) -> (Vk.queueFlags qp .&. Vk.QUEUE_GRAPHICS_BIT) /= zero)
-          (zip [0 :: Word32 ..] (V.toList qfams))
-  pure (GpuCandidate pd (Vk.deviceType props) (fst <$> matchIdx))
+          indexed
+      matchTransfer =
+        find
+          ( \(_, qp) ->
+              (Vk.queueFlags qp .&. Vk.QUEUE_TRANSFER_BIT) /= zero
+                && (Vk.queueFlags qp .&. Vk.QUEUE_GRAPHICS_BIT) == zero
+          )
+          indexed
+  pure (GpuCandidate pd (Vk.deviceType props) (fst <$> matchGfx) (fst <$> matchTransfer))
 
 debugCallback ::
   IORef ValidationCounters ->
@@ -242,6 +320,8 @@ cleanupInst inst mMsgr mCb = do
 destroyVkContext :: VkContext -> IO ()
 destroyVkContext ctx = do
   Vk.deviceWaitIdle ctx.vcDevice
+  Vk.destroySemaphore ctx.vcDevice ctx.vcTransferTimelineSem Nothing
+  Vk.destroyCommandPool ctx.vcDevice ctx.vcTransferCommandPool Nothing
   Vk.destroyCommandPool ctx.vcDevice ctx.vcCommandPool Nothing
   Vk.destroyDevice ctx.vcDevice Nothing
   cleanupInst ctx.vcInstance ctx.vcDebugMessenger ctx.vcDebugCallbackPtr

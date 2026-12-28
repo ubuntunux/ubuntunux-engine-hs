@@ -18,7 +18,13 @@ executable ubx-cli
   import: warnings
   hs-source-dirs: src
   main-is: Main.hs
-  other-modules: ExtraCommands
+  other-modules:
+    ExtraCommands
+    PhaseCommands
+    Phase7aCmd
+    Phase7bCmd
+    Phase7cCmd
+    Phase7dCmd
   ghc-options: -threaded -rtsopts "-with-rtsopts=-N --nonmoving-gc -A32m"
   build-depends:
     aeson >= 2.1,
@@ -40,4 +46,5 @@ executable ubx-cli
     ubx-render,
     ubx-runtime,
     ubx-sim-kits,
-    ubx-sim-world
+    ubx-sim-world,
+    vector >= 0.13

@@ -38,23 +38,51 @@ library
     Ubx.Render.Font
     Ubx.Render.LookDevPostFx
     Ubx.Render.MeshAssets
+    Ubx.Render.Passes.AovInspector
+    Ubx.Render.Passes.DeferredLight
+    Ubx.Render.Passes.DynamicSurface
+    Ubx.Render.Passes.Environment
+    Ubx.Render.Passes.ShadowCsm
+    Ubx.Render.Phase7bShaders
+    Ubx.Render.Phase7cShaders
+    Ubx.Render.Phase7dShaders
     Ubx.Render.RenderGraph
     Ubx.Render.Shaders
     Ubx.Render.Skinning
     Ubx.Render.SpriteFlipbook
     Ubx.Render.Turnaround
     Ubx.Render.Types
+    Ubx.Render.Vk.Allocator
+    Ubx.Render.Vk.AovImages
+    Ubx.Render.Vk.AovPass
+    Ubx.Render.Vk.Arena
+    Ubx.Render.Vk.Bindless
+    Ubx.Render.Vk.ComputeStage
     Ubx.Render.Vk.Context
+    Ubx.Render.Vk.CubeImage
+    Ubx.Render.Vk.DeferredLighting
+    Ubx.Render.Vk.DeferredSetup
+    Ubx.Render.Vk.EnvScenePass
+    Ubx.Render.Vk.EnvSceneRecord
+    Ubx.Render.Vk.EnvSceneSetup
+    Ubx.Render.Vk.GBuffer
+    Ubx.Render.Vk.GBufferTargets
     Ubx.Render.Vk.GraphAssets
     Ubx.Render.Vk.GraphExec
     Ubx.Render.Vk.GraphExecOpt
     Ubx.Render.Vk.GraphOptLand
     Ubx.Render.Vk.GraphPipes
+    Ubx.Render.Vk.IblProbe
+    Ubx.Render.Vk.Indirect
     Ubx.Render.Vk.MeshCache
     Ubx.Render.Vk.Offscreen
     Ubx.Render.Vk.Pipeline
     Ubx.Render.Vk.Resources
+    Ubx.Render.Vk.RgExecutor
     Ubx.Render.Vk.SkinnedPipeline
+    Ubx.Render.Vk.Transfer
+    Ubx.Render.Vk.TranslucentPipe
+    Ubx.Render.Vk.VolumeImage
   build-depends:
     JuicyPixels >= 3.3,
     aeson >= 2.1,
@@ -88,9 +116,11 @@ test-suite ubx-render-test
   main-is: Main.hs
   build-depends:
     base >= 4.18 && < 5,
+    bytestring >= 0.11,
     containers >= 0.6,
     tasty >= 1.4,
     tasty-hunit >= 0.10,
     ubx-core-math,
     ubx-render,
-    vector >= 0.13
+    vector >= 0.13,
+    vulkan >= 3.24

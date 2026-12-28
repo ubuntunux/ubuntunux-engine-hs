@@ -3,6 +3,7 @@ module Ubx.Pipeline.ForgeBridge
   ( forgeCliPath
   , runForgeCookTex
   , runForgeCookShd
+  , runForgeCookShdSource
   , runAudioAudit
   )
 where
@@ -48,6 +49,34 @@ runForgeCookShd projectRoot suiteDir outDir = do
       pure $ case ec of
         ExitSuccess -> Right (T.pack out)
         ExitFailure c -> Left ("forge_cli cook-shd failed (" <> T.pack (show c) <> "): " <> T.pack err)
+
+runForgeCookShdSource ::
+  FilePath ->
+  FilePath ->
+  Text ->
+  Maybe Text ->
+  Maybe FilePath ->
+  FilePath ->
+  FilePath ->
+  IO (Either Text ())
+runForgeCookShdSource projectRoot sourcePath stage mEntryPoint mIncludeDir outSpv outReflect = do
+  let bin = forgeCliPath projectRoot
+  ok <- doesFileExist bin
+  if not ok
+    then pure (Left ("forge_cli not found: " <> T.pack bin))
+    else do
+      let epArgs = maybe [] (\ep -> ["--entry-point", T.unpack ep]) mEntryPoint
+          incArgs = maybe [] (\inc -> ["--include-dir", inc]) mIncludeDir
+          args =
+            ["cook-shd", "--source", sourcePath, "--stage", T.unpack stage]
+              <> epArgs
+              <> incArgs
+              <> ["--out-spv", outSpv, "--out-reflect", outReflect]
+      (ec, _out, err) <- readProcessWithExitCode bin args ""
+      pure $ case ec of
+        ExitSuccess -> Right ()
+        ExitFailure c ->
+          Left ("forge_cli cook-shd --source failed (" <> T.pack (show c) <> "): " <> T.pack err)
 
 runAudioAudit :: FilePath -> IO (Either Text Text)
 runAudioAudit projectRoot = do

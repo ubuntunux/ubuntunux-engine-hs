@@ -1,12 +1,16 @@
 module Main (main) where
 
+import Data.Bits ((.|.))
+import Data.ByteString qualified as BS
 import Data.Set qualified as Set
 import Data.Vector.Storable qualified as VS
 import Data.Word (Word8)
+import Foreign.Storable (sizeOf)
 import Test.Tasty
 import Test.Tasty.HUnit
 import Ubx.Core.Math (Transform (..), Vec3 (..), Vec4 (..), v3Zero)
 import Ubx.Render
+import Vulkan.Core10 qualified as Vk
 
 main :: IO ()
 main =
@@ -66,4 +70,98 @@ main =
       , testCase "Korean TTF 4x font atlas rasterizes Hangul glyphs cleanly" $ do
           atlas <- buildTextFontAtlas 18 ["초합체! 다이노 랜서 V"]
           assertBool "atlas covers Hangul char" (length atlas.faGlyphs >= 8)
+      , testCase "DualResolutionConfig rounds extents and computes mip LOD bias" $ do
+          let d1 = mkDualResolutionConfig 640 360 0.67
+          d1.drcInternalWidth @?= 429
+          d1.drcInternalHeight @?= 241
+          assertBool "mip LOD bias < -0.5" (d1.drcMipLodBias < (-0.5))
+          let d2 = mkDualResolutionConfig 800 450 0.67
+          d2.drcInternalWidth @?= 536
+          d2.drcInternalHeight @?= 302
+          let dClamp = mkDualResolutionConfig 640 360 0.1
+          dClamp.drcRenderScale @?= 0.5
+          dClamp.drcInternalWidth @?= 320
+          dClamp.drcInternalHeight @?= 180
+      , testCase "AovPushConstants is 48 bytes and clamps PiP rects" $ do
+          sizeOf (mkAovPushConstants defaultAovInspectConfig AovTexture2D 640 360) @?= 48
+          let cfg = defaultAovInspectConfig {aicPipRect = Just (0.75, 0.75, 0.5, 0.5)}
+              pc = mkAovPushConstants cfg AovTexture2DArray 640 360
+          pc.apcViewType @?= 5
+          pc.apcRectX @?= 480
+          pc.apcRectY @?= 270
+          pc.apcRectW @?= 160
+          pc.apcRectH @?= 90
+      , testCase "Vk.Allocator aliases non-overlapping images & Vk.Transfer signals timeline (VVL 0/0)" $ do
+          eCtx <- createVkContext (RendererConfig "ubx-render-phase7a-test" 64 64 True True) [] False
+          case eCtx of
+            Left err -> assertFailure (show err)
+            Right ctx -> do
+              xfer <- benchmarkAsyncTransfer ctx 65536
+              assertBool "timeline incremented" (xfer.tbrTimelineValue >= 1)
+              xfer.tbrBytesUploaded @?= 65536
+              let usage = Vk.IMAGE_USAGE_COLOR_ATTACHMENT_BIT .|. Vk.IMAGE_USAGE_SAMPLED_BIT
+                  specs =
+                    [ AliasedImageSpec "t0" 256 256 Vk.FORMAT_R8G8B8A8_UNORM usage Vk.IMAGE_ASPECT_COLOR_BIT 0 0
+                    , AliasedImageSpec "t1" 256 256 Vk.FORMAT_R8G8B8A8_UNORM usage Vk.IMAGE_ASPECT_COLOR_BIT 1 2
+                    , AliasedImageSpec "t2" 256 256 Vk.FORMAT_R8G8B8A8_UNORM usage Vk.IMAGE_ASPECT_COLOR_BIT 3 3
+                    ]
+              pool <- allocateAliasedImages ctx specs
+              pool.atpBlockCount @?= 1
+              assertBool "saved VRAM bytes > 0" (pool.atpSavedBytes > 0)
+              freeAliasedPool ctx pool
+              vc <- readValidationCounters ctx
+              destroyVkContext ctx
+              vc.vcErrors @?= 0
+              vc.vcWarnings @?= 0
+      , testCase "Phase 7-B GPU struct sizes match bindless.slang & DynamicSurfaceStamp gate" $ do
+          sizeOf (undefined :: GlobalFrameUniform) @?= 272
+          sizeOf (undefined :: InstanceDataGpu) @?= 176
+          sizeOf (undefined :: MaterialDataGpu) @?= 128
+          sizeOf (undefined :: GBufferPushConstants) @?= 16
+          sizeOf (undefined :: MinZPushConstants) @?= 16
+          sizeOf (undefined :: CullPushConstants) @?= 112
+          let s0 = newDynamicSurfaceStamp 256
+          assertBool "clean frame disabled" (not (isStampFeatureEnabled s0))
+          let s1 =
+                markStampDirty
+                  (DynamicSurfaceStampRequest "floor" (0.5, 0.5) 0.1 (1, 0, 0, 1) 0.0)
+                  s0
+          assertBool "dirty frame enabled" (isStampFeatureEnabled s1)
+          let (cnt, s2) = clearStampDirty s1
+          cnt @?= 1
+          assertBool "cleared frame disabled" (not (isStampFeatureEnabled s2))
+      , testCase "Phase 7-C GPU struct sizes, CSM cascades, DPSM atlas, & LightProbeScheduler" $ do
+          sizeOf (undefined :: DeferredDecalGpu) @?= 96
+          sizeOf (undefined :: LightDataGpu) @?= 48
+          sizeOf (undefined :: DeferredLightingUniform) @?= 240
+          sizeOf (undefined :: GiCameraUbo) @?= 192
+          let csm = buildTexelSnappedCsmCascades (Vec3 0.45 0.78 0.42) (Vec3 0 5 (-14)) 0.2 160.0 0.65 2048
+          length csm.tsccSplitDepthsM @?= 4
+          length csm.tsccCascadeMatrices @?= 4
+          let dpsm = newDpsmAtlasLayout 1024 256
+          dpsm.dpsmMaxLights @?= 8
+          assertBool "front & back tiles exist" (dpsmTileUvRect dpsm 0 False /= dpsmTileUvRect dpsm 0 True)
+          dpsmTileUvRect dpsm 8 False @?= Nothing
+          let s0 = defaultLightProbeScheduler
+          assertBool "initial rebuild" (probeShouldRebuild s0 0.25)
+          let s1 = probeMarkRebuilt 0.25 s0
+          assertBool "skip tiny delta" (not (probeShouldRebuild s1 0.255))
+          assertBool "rebuild big delta" (probeShouldRebuild s1 0.55)
+      , testCase "Phase 7-D GPU struct sizes, atmosphere presets, & rgba16f ACES decoder" $ do
+          sizeOf (undefined :: SkyCompositeUniform) @?= 144
+          sizeOf (undefined :: FogLightGpu) @?= 32
+          assertBool
+            "sun elevation day > twilight > night"
+            ( atmosphereDay.apSunDir.v3y > atmosphereTwilight.apSunDir.v3y
+                && atmosphereTwilight.apSunDir.v3y > atmosphereNight.apSunDir.v3y
+            )
+          length phase7dRenderGraphPasses @?= 4
+          let zeroPx = BS.pack [0, 0, 0, 0, 0, 0, 0, 0x3C]
+              onePx = BS.pack [0, 0x3C, 0, 0x3C, 0, 0x3C, 0, 0x3C]
+              dec = decodeRgba16fToSrgbRgba8 (zeroPx <> onePx) 1.0
+          BS.length dec @?= 8
+          BS.index dec 0 @?= 0
+          BS.index dec 3 @?= 255
+          assertBool "brighter pixel > dark pixel" (BS.index dec 4 > 150)
+          BS.index dec 7 @?= 255
       ]

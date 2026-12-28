@@ -39,4 +39,14 @@ main =
           a1 @?= b1
           a2 @?= b2
           assertBool "distinct sequence" (a1 /= a2)
+      , testCase "mat4Inverse recovers identity on Reversed-Z VP" $ do
+          let view = lookAtLh v3Zero (Vec3 0.0 (-3.7) 12.0) (Vec3 0.0 1.0 0.0)
+              proj = perspectiveLhReverseZVk (16.0 / 9.0) 52.0 0.2 160.0
+              vp = mat4Mul proj view
+          case mat4Inverse vp of
+            Nothing -> assertFailure "VP should be invertible"
+            Just invVp -> do
+              let p = mat4ToColList (mat4Mul vp invVp)
+                  idL = mat4ToColList mat4Identity
+              assertBool "VP * invVP ~ I" (all (uncurry (approxEq 1e-3)) (zip p idL))
       ]

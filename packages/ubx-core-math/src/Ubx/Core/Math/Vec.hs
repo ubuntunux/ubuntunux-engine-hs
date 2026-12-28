@@ -34,6 +34,7 @@ module Ubx.Core.Math.Vec
   , mat4ToColList
   , mat4FromTranslation
   , mat4FromScale
+  , mat4Inverse
   , quatIdentity
   , quatMul
   , quatNormalize
@@ -265,6 +266,59 @@ mat4FromScale (Vec3 sx sy sz) =
     (Vec4 0 sy 0 0)
     (Vec4 0 0 sz 0)
     (Vec4 0 0 0 1)
+
+-- | Exact 4x4 matrix inverse using double-precision cofactor expansion.
+-- Column-major layout matches `Mat4` (`mCol0..mCol3`).
+mat4Inverse :: Mat4 -> Maybe Mat4
+mat4Inverse (Mat4 (Vec4 m0 m1 m2 m3) (Vec4 m4 m5 m6 m7) (Vec4 m8 m9 m10 m11) (Vec4 m12 m13 m14 m15)) =
+  let a0 = realToFrac m0 :: Double
+      a1 = realToFrac m1 :: Double
+      a2 = realToFrac m2 :: Double
+      a3 = realToFrac m3 :: Double
+      a4 = realToFrac m4 :: Double
+      a5 = realToFrac m5 :: Double
+      a6 = realToFrac m6 :: Double
+      a7 = realToFrac m7 :: Double
+      a8 = realToFrac m8 :: Double
+      a9 = realToFrac m9 :: Double
+      a10 = realToFrac m10 :: Double
+      a11 = realToFrac m11 :: Double
+      a12 = realToFrac m12 :: Double
+      a13 = realToFrac m13 :: Double
+      a14 = realToFrac m14 :: Double
+      a15 = realToFrac m15 :: Double
+      i0 = a5 * a10 * a15 - a5 * a11 * a14 - a9 * a6 * a15 + a9 * a7 * a14 + a13 * a6 * a11 - a13 * a7 * a10
+      i4 =
+        (-a4) * a10 * a15 + a4 * a11 * a14 + a8 * a6 * a15 - a8 * a7 * a14 - a12 * a6 * a11 + a12 * a7 * a10
+      i8 = a4 * a9 * a15 - a4 * a11 * a13 - a8 * a5 * a15 + a8 * a7 * a13 + a12 * a5 * a11 - a12 * a7 * a9
+      i12 =
+        (-a4) * a9 * a14 + a4 * a10 * a13 + a8 * a5 * a14 - a8 * a6 * a13 - a12 * a5 * a10 + a12 * a6 * a9
+      i1 =
+        (-a1) * a10 * a15 + a1 * a11 * a14 + a9 * a2 * a15 - a9 * a3 * a14 - a13 * a2 * a11 + a13 * a3 * a10
+      i5 = a0 * a10 * a15 - a0 * a11 * a14 - a8 * a2 * a15 + a8 * a3 * a14 + a12 * a2 * a11 - a12 * a3 * a10
+      i9 =
+        (-a0) * a9 * a15 + a0 * a11 * a13 + a8 * a1 * a15 - a8 * a3 * a13 - a12 * a1 * a11 + a12 * a3 * a9
+      i13 = a0 * a9 * a14 - a0 * a10 * a13 - a8 * a1 * a14 + a8 * a2 * a13 + a12 * a1 * a10 - a12 * a2 * a9
+      i2 = a1 * a6 * a15 - a1 * a7 * a14 - a5 * a2 * a15 + a5 * a3 * a14 + a13 * a2 * a7 - a13 * a3 * a6
+      i6 = (-a0) * a6 * a15 + a0 * a7 * a14 + a4 * a2 * a15 - a4 * a3 * a14 - a12 * a2 * a7 + a12 * a3 * a6
+      i10 = a0 * a5 * a15 - a0 * a7 * a13 - a4 * a1 * a15 + a4 * a3 * a13 + a12 * a1 * a7 - a12 * a3 * a5
+      i14 = (-a0) * a5 * a14 + a0 * a6 * a13 + a4 * a1 * a14 - a4 * a2 * a13 - a12 * a1 * a6 + a12 * a2 * a5
+      i3 = (-a1) * a6 * a11 + a1 * a7 * a10 + a5 * a2 * a11 - a5 * a3 * a10 - a9 * a2 * a7 + a9 * a3 * a6
+      i7 = a0 * a6 * a11 - a0 * a7 * a10 - a4 * a2 * a11 + a4 * a3 * a10 + a8 * a2 * a7 - a8 * a3 * a6
+      i11 = (-a0) * a5 * a11 + a0 * a7 * a9 + a4 * a1 * a11 - a4 * a3 * a9 - a8 * a1 * a7 + a8 * a3 * a5
+      i15 = a0 * a5 * a10 - a0 * a6 * a9 - a4 * a1 * a10 + a4 * a2 * a9 + a8 * a1 * a6 - a8 * a2 * a5
+      det = a0 * i0 + a1 * i4 + a2 * i8 + a3 * i12
+   in if abs det < 1.0e-12
+        then Nothing
+        else
+          let invD = 1.0 / det
+              f x = realToFrac (x * invD) :: Float
+           in Just $
+                Mat4
+                  (Vec4 (f i0) (f i1) (f i2) (f i3))
+                  (Vec4 (f i4) (f i5) (f i6) (f i7))
+                  (Vec4 (f i8) (f i9) (f i10) (f i11))
+                  (Vec4 (f i12) (f i13) (f i14) (f i15))
 
 quatIdentity :: Quat
 quatIdentity = Quat 1 0 0 0

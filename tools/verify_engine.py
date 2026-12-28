@@ -32,6 +32,10 @@ def main() -> int:
         ("studio_selftest", [ubx_cli, "studio", "--project-root", str(root), "--self-test"]),
         ("game_next_verify_e2e", [game_next, "verify-e2e", "--project-root", str(root), "--out-dir", str(run_dir / "game_next")]),
         ("asset_layers_strict", [ubx_cli, "asset-layers", "--project-root", str(root), "--strict"]),
+        ("phase7a_verify", [ubx_cli, "phase7a-verify", "--project-root", str(root), "--out-dir", str(run_dir / "phase7a")]),
+        ("phase7b_verify", [ubx_cli, "phase7b-verify", "--project-root", str(root), "--out-dir", str(run_dir / "phase7b")]),
+        ("phase7c_verify", [ubx_cli, "phase7c-verify", "--project-root", str(root), "--out-dir", str(run_dir / "phase7c")]),
+        ("phase7d_verify", [ubx_cli, "phase7d-verify", "--project-root", str(root), "--out-dir", str(run_dir / "phase7d")]),
     ]
     failed = 0
     for name, cmd in cmds:

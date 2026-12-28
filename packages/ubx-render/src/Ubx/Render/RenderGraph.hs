@@ -12,6 +12,8 @@ module Ubx.Render.RenderGraph
   , allocVramSlot
   , freeVramSlot
   , selectLodWithHysteresis
+  , DualResolutionConfig (..)
+  , mkDualResolutionConfig
   )
 where
 
@@ -21,6 +23,7 @@ import Data.Map.Strict qualified as Map
 import Data.Set (Set)
 import Data.Set qualified as Set
 import Data.Text (Text)
+import Data.Word (Word32)
 import GHC.Generics (Generic)
 
 data RenderFeature
@@ -166,3 +169,27 @@ selectLodWithHysteresis currentLod screenSizePx =
         | otherwise = currentLod
       stbnDither = if nextLod /= currentLod then 0.5 else 0.0
    in (nextLod, stbnDither)
+
+-- | Dual-Resolution RenderGraph configuration (`Phase 7-A`): renders 3D passes at
+-- `InternalRenderExtent` and upsamples/composites UI & AOV inspector at `DisplayOutputExtent`.
+data DualResolutionConfig = DualResolutionConfig
+  { drcDisplayWidth :: !Word32
+  , drcDisplayHeight :: !Word32
+  , drcRenderScale :: !Float
+  , drcInternalWidth :: !Word32
+  , drcInternalHeight :: !Word32
+  , drcMipLodBias :: !Float
+  }
+  deriving stock (Eq, Show, Generic)
+
+mkDualResolutionConfig :: Word32 -> Word32 -> Float -> DualResolutionConfig
+mkDualResolutionConfig displayW displayH rawScale =
+  let dw = max 1 displayW
+      dh = max 1 displayH
+      s = max 0.5 (min 1.0 rawScale)
+      roundHalfUp x = max 1 (floor (x + 0.5))
+      sD = realToFrac s :: Double
+      iw = roundHalfUp (fromIntegral dw * sD)
+      ih = roundHalfUp (fromIntegral dh * sD)
+      bias = logBase 2 s
+   in DualResolutionConfig dw dh s iw ih bias

@@ -103,7 +103,13 @@ flowchart LR
 
 *(전체 10대 그래픽스 도메인 매핑은 [`ARCHITECTURE.md` §9.6](ARCHITECTURE.md) 참조. 공용 `ubuntunux_asset_manager @ 3f27f99`에는 아래 **51종 셰이더 전체**, `export_anim.py`, `core_schema/src/anim.rs`가 이미 포함되어 있으므로 서브모듈 수정 없이 착수합니다.)*
 
-#### Phase 7-A: `RenderGraph` 통합 GPU 실행기 · 이중 해상도(`Internal` ↔ `Display`) · `Vk.Allocator` 앨리어싱 · Dedicated Transfer `VkQueue` · Live AOV Inspector
+#### Phase 7-A: `RenderGraph` 통합 GPU 실행기 · 이중 해상도(`Internal` ↔ `Display`) · `Vk.Allocator` 앨리어싱 · Dedicated Transfer `VkQueue` · Live AOV Inspector — **[완료]**
+- **실측 결과 (`RTX 4080 SUPER`, `ubx-cli phase7a-verify`, `tmp/20261229_023446_phase7a`):**
+  - `forge_cli` release 재빌드(6.33s) + `ForgeBridge.runForgeCookShdSource` + `Shaders.loadOrCookShaderSource`/`loadAovInspectorShader`.
+  - Dedicated Transfer `VkQueue`(queue family `1`, `graphics_stall_ms: 0.0`, `transfer_submit_ms: 0.484 ms`, `262,144 B` 타임라인 시그널) 실동작.
+  - `Vk.Allocator` `VK_IMAGE_CREATE_ALIAS_BIT` 1블록 앨리어싱: `640×360 @ 0.67x` (`429×241`, `mip_lod_bias -0.5778`, 절감 `884,736 / 1,327,104 B`), `800×450 @ 0.67x` (`536×302`, 절감 `1,671,168 / 2,506,752 B`), `800×450 @ 1.0x` (절감 `3,276,800 / 4,915,200 B`), `SSIM 0.9763`.
+  - `AovInspector`(`2D`, `2DArray 2×2`, `3D Froxel 3×3`, `Cube Equirectangular`): 분산 `169.1 / 837.8 / 3021.7 / 1825.4`, 쌍별 SSIM `0.000~0.207`, 육안 확인 PASS.
+  - `Swapchain.renderWindowedFrameWithRg` 통합 훅 연결, `9 suites / 56 tests`, `verify_engine.py 4/4`, `run_test.sh --profile quick 30/30`, **VVL `0/0`**.
 - **목표:** 헤드리스(`Offscreen`/`GraphExec`)와 윈도우(`Swapchain`)를 단일 모듈형 `RenderGraph` GPU 실행기로 통합하고, 이중 해상도 규약·블록 서브할당 VRAM 풀·Dedicated Transfer 큐·실시간 AOV 인스펙터를 개통합니다.
 - **선행 작업 (`forge_cli`):** `cargo build --release --manifest-path ubuntunux-engine-hs/ubuntunux_asset_manager/Cargo.toml -p forge_cli` 1회 재빌드 + `Ubx.Pipeline.ForgeBridge`의 `cook-shd --source` 래퍼 추가.
 - **현행 Haskell 대조:** `GraphExec.hs`(`598 LOC`)는 헤드리스 포워드 전용, `Swapchain.hs`는 PostFX/그림자/UI 없는 단일 패스 포워드, `Context.hs`는 그래픽 큐 1개뿐, `L1VramPool`은 정수 카운터만 검사.
@@ -116,7 +122,12 @@ flowchart LR
   5. `AovInspector`: `aov_inspector.comp`(`48B` PC) — `2D` / `2×2` `2DArray` / `3×3` `3D`(Froxel) / Equirectangular `Cube`(IBL) 전 RenderTarget 실시간 열람.
 - **검증 & 테스트 게이트 (`ubx-cli phase7a-verify`):** 오프스크린·윈도우 동일 `RenderGraph` 실행, `0.67x`(`429×241`→`640×360`, `800×450`) 분리 리사이즈, Transient 앨리어싱 VRAM 절감량 `> 0`(목표 ~25%), Transfer 스톨 `0.0 ms`, 정적 3종 및 VVL `0/0`.
 
-#### Phase 7-B: 통합 지오메트리 아레나 · `Hi-Z` GPU-Driven Indirect Draw · 전역 `Bindless` · 4-MRT `G-Buffer` & Slang 서피스 아키타입 7종
+#### Phase 7-B: 통합 지오메트리 아레나 · `Hi-Z` GPU-Driven Indirect Draw · 전역 `Bindless` · 4-MRT `G-Buffer` & Slang 서피스 아키타입 7종 — **[완료]**
+- **실측 결과 (`RTX 4080 SUPER`, `ubx-cli phase7b-verify`, `tmp/20261229_024311_phase7b`):**
+  - `Phase7bShaders`: `14/14` 셰이더(Slang G-Buffer 6쌍 + GLSL Hi-Z 2종) 컴파일·`.reflect.json` 검증 통과, `max_push_constant_bytes: 112`, 진단 `0`.
+  - `Vk.Context`: `shaderDrawParameters`, `drawIndirectCount`, `multiDrawIndirect` 활성화.
+  - `Vk.Arena` + `Vk.Bindless`(`Set 0`, `Sampler2D[1024]`, `GlobalFrameUniform 272B`, `InstanceDataGpu 176B`, `MaterialDataGpu 128B`, `GBufferPushConstants 16B`) + `Vk.Indirect`(`vkCmdDrawIndexedIndirectCount`) + `Vk.GBuffer`(`GBufferTargets.hs` 분리, `≤ 347 LOC`).
+  - `1,024` 인스턴스(`803/1,024` 가시, `221` 프러스텀 컬링, `1` Indirect Draw 호출, **`0.865 ms` GPU**), Foliage Wind 포함 `1,025` 인스턴스(`804/1,025`, **`0.652 ms` GPU**), `non_zero_velocity_pixels: 25,030 / 24,854`(`max_vel: 0.02665`), `101,510` 지오메트리 픽셀(RT0 `emissive a=0..182`, RT2 `ShadingModelId a=0..4`), `DynamicSurfaceStamp` clean/dirty 게이트 PASS, `verify_engine.py 5/5`, `run_test.sh --profile quick 31/31`, **VVL `0/0`**.
 - **목표:** `StoneAge/src/render_pass/*`의 모든 불투명 서피스 도메인을 보일러플레이트 0줄·128B PushConstant 한계 돌파(`MaterialData` SSBO) 구조로 이식·고도화합니다.
 - **현행 Haskell 대조:** `MeshCache.hs`는 메시별 개별 `VkBuffer` 바인딩+`static_pbr` 96B PC, `GraphExecOpt.hs`의 `hiz_cull`은 1×1 더미 이미지 스모크.
 - **대상 파일 (`≤ 600 LOC`):** `ubx-render/src/Ubx/Render/{Vk/Arena.hs, Vk/Bindless.hs, Vk/Indirect.hs, Vk/GBuffer.hs, Passes/DynamicSurface.hs}`, `ubx-cli` (`phase7b-verify`), 공용 `shaders/slang/{common/bindless.slang, passes/gbuffer_{standard,skinned,triplanar,landscape_cdlod,foliage_wind,character_face}.slang}`, `glsl/culling/{generate_min_z,hiz_cull}.comp` (14종 모두 `3f27f99`에 이미 존재)
@@ -128,7 +139,13 @@ flowchart LR
   5. **Slang 서피스 아키타입 7종** (`14/14` `≤ 112B` PC): `gbuffer_standard`(+Unlit Emissive), `gbuffer_skinned`(65-bone + `prev_bones`), `gbuffer_triplanar`, `gbuffer_landscape_cdlod`(5레이어 Stochastic + `CDLOD` + `Hole Mask`), `gbuffer_foliage_wind`(캔틸레버 바람 + 이전 프레임 변위 `SceneVelocity`), `gbuffer_character_face`(분리형 표정 UV + `Subsurface`), 범용 `DynamicSurfaceStampFeature`.
 - **검증 & 테스트 게이트 (`ubx-cli phase7b-verify`):** `1,024` 인스턴스 단일 Indirect Draw 호출(`indirect_draw_calls: 1`), 4종 G-Buffer AOV 덤프 및 비영 `SceneVelocity`, 14종 셰이더(`≤ 112B`, 진단 0), VVL `0/0`.
 
-#### Phase 7-C: `Deferred Decal` · `Camera-Relative` `CSM`/`DPSM`/접촉 그림자 · Compute `GTAO`/`SSR`/`SSGI` · 동적 큐브맵 IBL · Tiled/Clustered 디퍼드 라이팅
+#### Phase 7-C: `Deferred Decal` · `Camera-Relative` `CSM`/`DPSM`/접촉 그림자 · Compute `GTAO`/`SSR`/`SSGI` · 동적 큐브맵 IBL · Tiled/Clustered 디퍼드 라이팅 — **[완료]**
+- **실측 결과 (`RTX 4080 SUPER`, `ubx-cli phase7c-verify`, `tmp/20261229_025040_phase7c`):**
+  - `ubx-core-math`: `mat4Inverse`(배정밀도 cofactor/adjugate, Reversed-Z VP 항등행렬 검증 PASS).
+  - `Phase7cShaders`: `8/8` 핵심 GLSL 컴퓨트(`max_push_constant_bytes: 32`, 진단 `0`) + `deferred_lighting_hdr.comp` 준비(`hdr_shader_ready: true`).
+  - `ShadowCsm`(`4-Cascade` texel-snapped + `DpsmShadowAtlasLayout` `8`광원), `DeferredLight`(`Decal 96B`, `Light 48B`, `Uniform 240B`, `LightProbeScheduler`), `CubeImage`, `IblProbe`(`blend`→`convolve`→`prefilter`), 공용 `ComputeStage`, `DeferredSetup`/`DeferredLighting`.
+  - `ubx-cli/src/PhaseCommands.hs` 분리로 `Main.hs` `546 LOC` 유지.
+  - 4개 데칼 + 128 동적 포인트 라이트 + 5종 `ShadingModelId` + `GTAO`/`SSR`/`SSGI` + 동적 IBL: **`1.085 ms` GPU**, **`repeat_golden_ssim: 1.0`**, **`decal_delta_ssim: 0.9867`**, **`lights_delta_ssim: 0.8627`**, 육안 확인(데칼·SSR 반사·SSGI 바운스) PASS, **VVL `0/0`**.
 - **목표:** 검증된 그림자·AO·GI·반사·동적 IBL 수식을 순수 Compute/`DynamicRendering` 패스로 승격하고, 고정 라이트 배열 한계와 데칼 부재를 해소합니다.
 - **현행 Haskell 대조:** 현재 `GraphExec.hs`는 단일 방향 그림자(`shadow_csm`) + 포워드 `main_pbr`뿐이며 Decal/GTAO/SSR/SSGI/IBL/Clustered 라이팅 부재.
 - **대상 파일 (`≤ 600 LOC`):** `ubx-render/src/Ubx/Render/Passes/{ShadowCsm.hs, Decal.hs, SsGi.hs, LightProbe.hs, DeferredLight.hs}`, `ubx-cli` (`phase7c-verify`), 공용 `shaders/glsl/lighting/{deferred_decal,gtao_bent_normal,ssr_trace,ssgi_trace,blend_cube_map,convolve_cube_map,prefilter_cube_map,deferred_lighting,deferred_lighting_hdr}.comp` (`8+1`종 모두 `3f27f99`에 이미 존재, `≤ 32B` PC)
@@ -140,7 +157,13 @@ flowchart LR
   5. 128+ 동적 포인트 라이트 **Tiled / 3D-Clustered `Deferred Lighting Composite`**(`deferred_lighting.comp` 및 `10-B`용 Linear-HDR `deferred_lighting_hdr.comp`, `ShadingModelId` 5종 + 선택형 `DDGI-lite`/`VK_KHR_ray_query` 슬롯).
 - **검증 & 테스트 게이트 (`ubx-cli phase7c-verify`):** 5종 `ShadingModelId` + 4개 인플레이스 데칼 + 128개 동적 포인트 라이트 + IBL + `GTAO`/`SSR`/`SSGI` 골든 SSIM & 델타(`decal`/`lights`) 및 AOV 판독, GPU 타임스탬프 JSON, VVL `0/0`.
 
-#### Phase 7-D: Compute Bruneton `Atmosphere`/`Sky` · 3D `Froxel Fog` · Compute `FFT Ocean` & 통합 `Water`/`Waterfall` · `Stylized FX`
+#### Phase 7-D: Compute Bruneton `Atmosphere`/`Sky` · 3D `Froxel Fog` · Compute `FFT Ocean` & 통합 `Water`/`Waterfall` · `Stylized FX` — **[완료]**
+- **실측 결과 (`RTX 4080 SUPER`, `ubx-cli phase7d-verify`, `tmp/20261229_030138_phase7d`):**
+  - `11+1` 셰이더 컴파일·리플렉션 PASS (`max_push_constant_bytes: 64`, `deferred_atmo_ready: true`, `diagnostics: []`).
+  - RenderGraph 4패스(`bruneton_atmosphere_sky`, `froxel_volumetric_fog_3d`, `fft_ocean_unified_water`, `forward_stylized_fx`), `640×360` GPU **`0.948 ms`**(`opaque: 6`, `water: 2`, `fx: 1`).
+  - `repeat_golden_ssim: 1.0`, `day_vs_twilight_ssim: 0.5701`(`< 0.95`), `day_vs_night_ssim: 0.3690`(`< 0.90`), `fog_delta_ssim: 0.4569`(`< 0.99`).
+  - 신규 모듈: `Passes/Environment.hs`, `Phase7dShaders.hs`, `Vk/{VolumeImage,TranslucentPipe,EnvSceneSetup,EnvSceneRecord,EnvScenePass}.hs`, `ubx-cli/src/Phase7dCmd.hs` (lazy `unsafePackCStringLen` 버그를 엄격 `BS.packCStringLen`으로 수정 완료).
+  - 6종 PNG(`env_day`, `env_twilight`, `env_night`, `atmo_transmittance_lut`, `froxel_fog_slice`, `fft_ocean_disp_foam`) 육안 확인 PASS, `9 suites / 60 tests`, `137 .hs / 27,777 LOC`(`≤ 600`), `verify_engine.py 7/7`, `run_test.sh --profile quick 33/33`, **VVL `0/0`**.
 - **목표:** 하늘·대기·구름·볼류메트릭 안개·바다·호수·강·폭포·동굴 수면 및 절차적 화염/오라를 `StoneAge`/`RustEngine3D` 동등 이상 품질로 완성합니다.
 - **현행 Haskell 대조:** `GraphExecOpt.hs`의 `fft_ocean`/`froxel_fog`는 단독 스모크 디스패치 수준이며 메인 그래프 미통합, Bruneton 대기/통합 `water_surface`/`forward_stylized_fx` 부재.
 - **대상 파일 (`≤ 600 LOC`):** `ubx-render/src/Ubx/Render/Passes/{Atmosphere.hs, FroxelFog.hs, OceanWater.hs, StylizedFx.hs}`, `ubx-cli` (`phase7d-verify`), 공용 `shaders/glsl/{atmosphere/atmo_{transmittance,irradiance,scattering,sky_composite,deferred_composite}.comp, volumetrics/froxel_{inject,integrate}.comp, ocean/fft_ocean_spectrum.comp}`, `slang/passes/{water_surface,forward_stylized_fx}.slang` (11+1종 모두 `3f27f99`에 이미 존재, `≤ 64B` PC)

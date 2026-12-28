@@ -21,6 +21,7 @@ import Data.Text.IO qualified as TIO
 import Data.Time.Clock (diffUTCTime, getCurrentTime)
 import ExtraCommands (runGraphExecTest, runIngestRaw, runLiveLinkSmoke, runStudioCommand)
 import Options.Applicative
+import PhaseCommands (PhaseCommand, phaseCmdParser, runPhaseCommand)
 import System.Directory (createDirectoryIfMissing, listDirectory, removeDirectoryRecursive)
 import System.Exit (ExitCode (..), exitFailure)
 import System.FilePath (takeDirectory, (</>))
@@ -56,147 +57,149 @@ data Command
   | LiveLinkSmoke
   | Studio !FilePath !Int !Bool
   | GraphExecTest !FilePath !FilePath !(Maybe FilePath)
+  | PhaseCmd !PhaseCommand
 
 cmdParser :: Parser Command
 cmdParser =
-  subparser
-    ( command
-        "dump-schemas"
-        (info (DumpSchemas <$> optional (strOption (long "out-dir"))) (progDesc "Dump engine JSON Schemas"))
-        <> command
-          "headless-sim"
-          ( info
-              ( HeadlessSim
-                  <$> option auto (long "actors" <> value 50)
-                  <*> option auto (long "ticks" <> value 10000)
-                  <*> switch (long "verify-determinism")
-              )
-              (progDesc "Run deterministic headless SimWorld benchmark")
-          )
-        <> command
-          "verify-golden-cross"
-          ( info
-              ( VerifyGoldenCross
-                  <$> strOption (long "spec-dir" <> value "ubuntunux-engine-hs/ubuntunux_asset_manager/spec")
-              )
-              (progDesc "Verify Haskell readers against shared ubuntunux_asset_manager golden fixtures")
-          )
-        <> command
-          "asset-layers"
-          ( info
-              ( AssetLayers
-                  <$> strOption (long "project-root" <> value ".")
-                  <*> switch (long "strict")
-              )
-              (progDesc "Inspect ADR-012 asset_layer.json overlay stack")
-          )
-        <> command
-          "offscreen-shot"
-          ( info
-              ( OffscreenShot
-                  <$> strOption (long "project-root" <> value ".")
-                  <*> option auto (long "width" <> value 640)
-                  <*> option auto (long "height" <> value 360)
-                  <*> strOption (long "out-png" <> value "tmp/latest/ubx_offscreen.png")
-                  <*> strOption (long "out-telemetry" <> value "tmp/latest/ubx_telemetry.json")
-                  <*> optional (strOption (long "spirv-dir"))
-                  <*> optional (strOption (long "mesh"))
-              )
-              (progDesc "Render a Vulkan 1.3 offscreen frame with VVL checks")
-          )
-        <> command
-          "asset-db-scan"
-          ( info
-              ( AssetDbScan
-                  <$> strOption (long "project-root" <> value ".")
-                  <*> optional (strOption (long "external-dir"))
-                  <*> optional (strOption (long "impact"))
-                  <*> optional (strOption (long "out-json"))
-              )
-              (progDesc "Scan layered AssetDb with BLAKE3, DAG impact, and Ed25519 signature")
-          )
-        <> command
-          "pack-ubpk"
-          ( info
-              ( PackUbpk
-                  <$> strOption (long "project-root" <> value ".")
-                  <*> strOption (long "out-pak" <> value "tmp/latest/project.ubpk")
-                  <*> switch (long "verify")
-              )
-              (progDesc "Pack project assets into a UBPK v1 archive and optionally verify")
-          )
-        <> command
-          "watch-smoke"
-          ( info
-              (WatchSmoke <$> strOption (long "project-root" <> value "."))
-              (progDesc "Verify fsnotify AutoCookWatcher reload latency < 300ms")
-          )
-        <> command
-          "atlas"
-          ( info
-              ( BuildAtlas
-                  <$> strOption (long "project-root" <> value ".")
-                  <*> strOption (long "out-html" <> value "tmp/latest/data_atlas.html")
-                  <*> optional (strOption (long "filmstrip-png"))
-                  <*> optional (strOption (long "filmstrip-meta"))
-                  <*> optional (strOption (long "episode-file"))
-                  <*> optional (strOption (long "combat-file"))
-              )
-              (progDesc "Build self-contained 4-view HTML Data Atlas via shared visualize_data.py")
-          )
-        <> command
-          "parallel-sim"
-          ( info
-              ( ParallelSim
-                  <$> option auto (long "actors" <> value 50)
-                  <*> option auto (long "ticks" <> value 1000)
-              )
-              (progDesc "Verify parallelGatherApply vs sequential BLAKE3 determinism")
-          )
-        <> command
-          "cook-shd-suite"
-          ( info
-              ( CookShdSuite
-                  <$> strOption (long "project-root" <> value ".")
-                  <*> strOption (long "out-dir" <> value "tmp/latest/cooked_shaders")
-              )
-              (progDesc "Compile shared ubuntunux_asset_manager shader suite and validate .reflect.json")
-          )
-        <> command
-          "ingest-raw"
-          ( info
-              ( IngestRaw
-                  <$> strOption (long "project-root" <> value ".")
-                  <*> strOption (long "mesh" <> value "assets/meshes/dino_lancer_v/tyranno_lancer.gltf")
-                  <*> strOption (long "out-png" <> value "tmp/latest/turnaround_4view.png")
-                  <*> strOption (long "out-json" <> value "tmp/latest/ingest_raw.json")
-              )
-              (progDesc "Render a 4-view 1.75m turnaround sheet PNG via Vulkan 1.3 offscreen renderer")
-          )
-        <> command
-          "livelink-smoke"
-          (info (pure LiveLinkSmoke) (progDesc "Verify LiveLink TCP NDJSON server loopback roundtrip"))
-        <> command
-          "studio"
-          ( info
-              ( Studio
-                  <$> strOption (long "project-root" <> value ".")
-                  <*> option auto (long "port" <> value 0)
-                  <*> switch (long "self-test")
-              )
-              (progDesc "Serve studio_web HTTP+WebSocket live tuning console or run --self-test")
-          )
-        <> command
-          "graph-exec-test"
-          ( info
-              ( GraphExecTest
-                  <$> strOption (long "project-root" <> value ".")
-                  <*> strOption (long "out-dir" <> value "tmp/latest/graphexec")
-                  <*> optional (strOption (long "spirv-dir"))
-              )
-              (progDesc "Execute 6-pass core RenderGraph + 4 optional passes with GPU/CPU PostFX SSIM & VVL 0/0")
-          )
-    )
+  (PhaseCmd <$> subparser phaseCmdParser)
+    <|> subparser
+      ( command
+          "dump-schemas"
+          (info (DumpSchemas <$> optional (strOption (long "out-dir"))) (progDesc "Dump engine JSON Schemas"))
+          <> command
+            "headless-sim"
+            ( info
+                ( HeadlessSim
+                    <$> option auto (long "actors" <> value 50)
+                    <*> option auto (long "ticks" <> value 10000)
+                    <*> switch (long "verify-determinism")
+                )
+                (progDesc "Run deterministic headless SimWorld benchmark")
+            )
+          <> command
+            "verify-golden-cross"
+            ( info
+                ( VerifyGoldenCross
+                    <$> strOption (long "spec-dir" <> value "ubuntunux-engine-hs/ubuntunux_asset_manager/spec")
+                )
+                (progDesc "Verify Haskell readers against shared ubuntunux_asset_manager golden fixtures")
+            )
+          <> command
+            "asset-layers"
+            ( info
+                ( AssetLayers
+                    <$> strOption (long "project-root" <> value ".")
+                    <*> switch (long "strict")
+                )
+                (progDesc "Inspect ADR-012 asset_layer.json overlay stack")
+            )
+          <> command
+            "offscreen-shot"
+            ( info
+                ( OffscreenShot
+                    <$> strOption (long "project-root" <> value ".")
+                    <*> option auto (long "width" <> value 640)
+                    <*> option auto (long "height" <> value 360)
+                    <*> strOption (long "out-png" <> value "tmp/latest/ubx_offscreen.png")
+                    <*> strOption (long "out-telemetry" <> value "tmp/latest/ubx_telemetry.json")
+                    <*> optional (strOption (long "spirv-dir"))
+                    <*> optional (strOption (long "mesh"))
+                )
+                (progDesc "Render a Vulkan 1.3 offscreen frame with VVL checks")
+            )
+          <> command
+            "asset-db-scan"
+            ( info
+                ( AssetDbScan
+                    <$> strOption (long "project-root" <> value ".")
+                    <*> optional (strOption (long "external-dir"))
+                    <*> optional (strOption (long "impact"))
+                    <*> optional (strOption (long "out-json"))
+                )
+                (progDesc "Scan layered AssetDb with BLAKE3, DAG impact, and Ed25519 signature")
+            )
+          <> command
+            "pack-ubpk"
+            ( info
+                ( PackUbpk
+                    <$> strOption (long "project-root" <> value ".")
+                    <*> strOption (long "out-pak" <> value "tmp/latest/project.ubpk")
+                    <*> switch (long "verify")
+                )
+                (progDesc "Pack project assets into a UBPK v1 archive and optionally verify")
+            )
+          <> command
+            "watch-smoke"
+            ( info
+                (WatchSmoke <$> strOption (long "project-root" <> value "."))
+                (progDesc "Verify fsnotify AutoCookWatcher reload latency < 300ms")
+            )
+          <> command
+            "atlas"
+            ( info
+                ( BuildAtlas
+                    <$> strOption (long "project-root" <> value ".")
+                    <*> strOption (long "out-html" <> value "tmp/latest/data_atlas.html")
+                    <*> optional (strOption (long "filmstrip-png"))
+                    <*> optional (strOption (long "filmstrip-meta"))
+                    <*> optional (strOption (long "episode-file"))
+                    <*> optional (strOption (long "combat-file"))
+                )
+                (progDesc "Build self-contained 4-view HTML Data Atlas via shared visualize_data.py")
+            )
+          <> command
+            "parallel-sim"
+            ( info
+                ( ParallelSim
+                    <$> option auto (long "actors" <> value 50)
+                    <*> option auto (long "ticks" <> value 1000)
+                )
+                (progDesc "Verify parallelGatherApply vs sequential BLAKE3 determinism")
+            )
+          <> command
+            "cook-shd-suite"
+            ( info
+                ( CookShdSuite
+                    <$> strOption (long "project-root" <> value ".")
+                    <*> strOption (long "out-dir" <> value "tmp/latest/cooked_shaders")
+                )
+                (progDesc "Compile shared ubuntunux_asset_manager shader suite and validate .reflect.json")
+            )
+          <> command
+            "ingest-raw"
+            ( info
+                ( IngestRaw
+                    <$> strOption (long "project-root" <> value ".")
+                    <*> strOption (long "mesh" <> value "assets/meshes/dino_lancer_v/tyranno_lancer.gltf")
+                    <*> strOption (long "out-png" <> value "tmp/latest/turnaround_4view.png")
+                    <*> strOption (long "out-json" <> value "tmp/latest/ingest_raw.json")
+                )
+                (progDesc "Render a 4-view 1.75m turnaround sheet PNG via Vulkan 1.3 offscreen renderer")
+            )
+          <> command
+            "livelink-smoke"
+            (info (pure LiveLinkSmoke) (progDesc "Verify LiveLink TCP NDJSON server loopback roundtrip"))
+          <> command
+            "studio"
+            ( info
+                ( Studio
+                    <$> strOption (long "project-root" <> value ".")
+                    <*> option auto (long "port" <> value 0)
+                    <*> switch (long "self-test")
+                )
+                (progDesc "Serve studio_web HTTP+WebSocket live tuning console or run --self-test")
+            )
+          <> command
+            "graph-exec-test"
+            ( info
+                ( GraphExecTest
+                    <$> strOption (long "project-root" <> value ".")
+                    <*> strOption (long "out-dir" <> value "tmp/latest/graphexec")
+                    <*> optional (strOption (long "spirv-dir"))
+                )
+                (progDesc "Execute 6-pass core RenderGraph + 4 optional passes with GPU/CPU PostFX SSIM & VVL 0/0")
+            )
+      )
 
 main :: IO ()
 main = do
@@ -534,6 +537,7 @@ main = do
     LiveLinkSmoke -> runLiveLinkSmoke
     Studio root port selfTest -> runStudioCommand root port selfTest
     GraphExecTest root outDir mSpirv -> runGraphExecTest root outDir mSpirv
+    PhaseCmd pc -> runPhaseCommand pc
  where
   (|>) :: a -> (a -> b) -> b
   x |> f = f x

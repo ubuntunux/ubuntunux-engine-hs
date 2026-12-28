@@ -7,6 +7,7 @@ module Ubx.Render.Vk.Swapchain
   , createWindowedRenderer
   , attachWindowedMeshCache
   , renderWindowedFrame
+  , renderWindowedFrameWithRg
   , destroyWindowedRenderer
   )
 where
@@ -25,12 +26,14 @@ import SDL qualified
 import SDL.Video.Vulkan qualified as SdlVk
 import Ubx.Core.Schema (RenderFramePacket (..))
 import Ubx.Render.MeshAssets (LoadedMeshData (..))
+import Ubx.Render.Passes.AovInspector (AovInspectConfig)
 import Ubx.Render.Types (RendererConfig (..), ShaderBinaryPair (..))
 import Ubx.Render.Vk.Context
 import Ubx.Render.Vk.MeshCache (GpuMeshCache, recordMultiMeshScenePass)
 import Ubx.Render.Vk.Offscreen (recordScenePass, uploadCameraUniform)
 import Ubx.Render.Vk.Pipeline
 import Ubx.Render.Vk.Resources
+import Ubx.Render.Vk.RgExecutor (DualResRgExecutor, RgFrameStats, renderDualResFrameToTarget)
 import Vulkan.CStruct.Extends (SomeStruct (..))
 import Vulkan.Core10 qualified as Vk
 import Vulkan.Core13 qualified as Vk13
@@ -383,6 +386,64 @@ renderWindowedFrame r packet = do
   _ <- Swap.queuePresentKHR ctx.vcGraphicsQueue present
   _ <- Vk.waitForFences ctx.vcDevice (V.singleton r.vwrInFlightFence) True maxBound
   Vk.freeCommandBuffers ctx.vcDevice ctx.vcCommandPool cmds
+
+-- | Present a frame driven by the unified Dual-Resolution `RenderGraph` executor (`Phase 7-A`).
+renderWindowedFrameWithRg ::
+  VkWindowedRenderer ->
+  DualResRgExecutor ->
+  RenderFramePacket ->
+  AovInspectConfig ->
+  IO RgFrameStats
+renderWindowedFrameWithRg r ex packet aovCfg = do
+  let ctx = r.vwrCtx
+      w = r.vwrExtent.width
+      h = r.vwrExtent.height
+  _ <- Vk.waitForFences ctx.vcDevice (V.singleton r.vwrInFlightFence) True (maxBound :: Word64)
+  Vk.resetFences ctx.vcDevice (V.singleton r.vwrInFlightFence)
+  (_, idx) <- Swap.acquireNextImageKHR ctx.vcDevice r.vwrSwapchain maxBound r.vwrImageAvailSem zero
+  let img = r.vwrImages !! fromIntegral idx
+      alloc :: Vk.CommandBufferAllocateInfo
+      alloc =
+        zero
+          { Vk.commandPool = ctx.vcCommandPool
+          , Vk.level = Vk.COMMAND_BUFFER_LEVEL_PRIMARY
+          , Vk.commandBufferCount = 1
+          }
+  cmds <- Vk.allocateCommandBuffers ctx.vcDevice alloc
+  let cmd = V.head cmds
+  Vk.beginCommandBuffer cmd (zero {Vk.flags = Vk.COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT})
+  stats <- renderDualResFrameToTarget ex cmd img w h packet aovCfg
+  cmdImageBarrier2
+    cmd
+    img
+    Vk.IMAGE_ASPECT_COLOR_BIT
+    Vk.IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL
+    Vk.IMAGE_LAYOUT_PRESENT_SRC_KHR
+    Vk13.PIPELINE_STAGE_2_TRANSFER_BIT
+    Vk13.ACCESS_2_TRANSFER_WRITE_BIT
+    Vk13.PIPELINE_STAGE_2_BOTTOM_OF_PIPE_BIT
+    zero
+  Vk.endCommandBuffer cmd
+  let submit :: Vk.SubmitInfo '[]
+      submit =
+        zero
+          { Vk.waitSemaphores = V.singleton r.vwrImageAvailSem
+          , Vk.waitDstStageMask = V.singleton Vk.PIPELINE_STAGE_TRANSFER_BIT
+          , Vk.commandBuffers = V.singleton (Vk.commandBufferHandle cmd)
+          , Vk.signalSemaphores = V.singleton r.vwrRenderDoneSem
+          }
+  Vk.queueSubmit ctx.vcGraphicsQueue (V.singleton (SomeStruct submit)) r.vwrInFlightFence
+  let present :: Swap.PresentInfoKHR '[]
+      present =
+        zero
+          { Swap.waitSemaphores = V.singleton r.vwrRenderDoneSem
+          , Swap.swapchains = V.singleton r.vwrSwapchain
+          , Swap.imageIndices = V.singleton idx
+          }
+  _ <- Swap.queuePresentKHR ctx.vcGraphicsQueue present
+  _ <- Vk.waitForFences ctx.vcDevice (V.singleton r.vwrInFlightFence) True maxBound
+  Vk.freeCommandBuffers ctx.vcDevice ctx.vcCommandPool cmds
+  pure stats
 
 destroyWindowedRenderer :: VkWindowedRenderer -> IO ()
 destroyWindowedRenderer r = do
