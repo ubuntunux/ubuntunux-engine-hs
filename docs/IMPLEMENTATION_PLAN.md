@@ -8,8 +8,8 @@ Rust 레퍼런스 엔진([`ubuntunux-engine @ cb9c137`](file:///mnt/Workspace/Go
 
 ## 1. 구현 전략 · Core MVP · 측정 정직성 규칙
 
-- **항상 초록불(Always-Green):** 모든 단계 종료 시 `fourmolu --mode check packages`, `hlint packages`, `audit_metric_literals.py`, `audit_spec_stubs.py`(호스트 루트, `TODO(spec)`/맨몸 `undefined` 0건), `cabal test all --enable-tests -j1 --ghc-options="-Wall -Werror"` 경고/실패 `0건`, 전 `.hs` 파일 `≤ 600 LOC`, `TemplateHaskell 0%`, `unsafePerformIO 0%`를 통과합니다.
-- **Type-First 2-Stage Spec-First (`AGENTS.md` §1.5):** 완료된 `Phase 0 ~ Phase 7-D` 코드는 소급 리팩토링하지 않으며, **`Phase 7-E ~ Phase 10-C` 신규 모듈부터** 닫힌 ADT·타입 시그니처·상위 배선 스텁(`error "TODO(spec): ..."`) 선행 리뷰 후 구현합니다(`RenderResourceId` 닫힌 ADT 승격 완료).
+- **항상 초록불(Always-Green):** 모든 단계 종료 시 `fourmolu --mode check packages`, `hlint packages`, `audit_metric_literals.py`, `audit_spec_stubs.py`(호스트 루트), `audit_invariants.py`(호스트 루트: `≤ 600 LOC`·`TH`/`QuasiQuotes 0%`·허용 외 `OPTIONS_GHC`·계층 FFI/순수성 경계), `cabal test all --enable-tests -j1 --ghc-options="-Wall -Werror"` 경고/실패 `0건`을 통과합니다.
+- **Type-First 3-진입 파이프라인 (`AGENTS.md` §1.5):** 완료된 `Phase 0 ~ Phase 7-D` 코드는 소급 리팩토링하지 않으며, **`Phase 7-E ~ Phase 10-C` 신규 모듈부터** `dump_api_header.py` 자동 헤더 + 3-진입(A/B/C) + `What`/`How` 역전파 필터 + 검증 후 마크다운 1회 국소 패치 규칙으로 운용합니다(`RenderResourceId` 닫힌 ADT 승격 완료).
 - **크로스-엔진 에셋 무변환 호환:** 모든 에셋·`game_data`·`asset_layer.json`은 `ubuntunux_asset_manager/spec/ASSET_FORMAT_SPEC.md` 계약을 따르며 Rust `ubuntunux-engine`과 100% 상호 포팅됩니다.
 - **양쪽 문서 동시 갱신 & 커밋 원칙:** 각 Phase 완료 시 본 문서/`ARCHITECTURE.md`/`README.md`와 `dino-lancer-v` 문서를 함께 갱신하며, 에이전트는 직접 `git commit`/`git push`를 실행하지 않습니다.
 - **측정 정직성 (`metric_integrity`):** 실측 표기는 실행 경로에서 계산된 값만 허용하며, 고정값·합성 입력은 명시하고 `scripts/audit_metric_literals.py`로 자동 탐지합니다.

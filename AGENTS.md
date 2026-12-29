@@ -31,13 +31,13 @@
 
 1. **의도 대조 & 정적 검증 (Static Verification)**
    - 아래 6대 불변식(`≤ 600 LOC`, `TemplateHaskell 0%`, `unsafePerformIO` 금지, Layer 0/1 순수성 등)을 변경 코드와 대조합니다.
-   - 코드 구현이 시작된 시점부터 아래 정적 게이트를 경고 0건·실패 0건으로 통과시킵니다 (호스트 게임 루트에서 `audit_metric_literals.py`·`audit_spec_stubs.py` 병행):
+   - 코드 구현이 시작된 시점부터 아래 정적 게이트를 경고 0건·실패 0건으로 통과시킵니다 (호스트 게임 루트에서 `audit_metric_literals.py`·`audit_spec_stubs.py`·`audit_invariants.py` 병행):
      ```bash
      fourmolu --mode check packages
      hlint packages
      cabal test all --enable-tests --ghc-options="-Wall -Werror"
      ```
-     (`audit_spec_stubs.py`는 `TODO(spec)` / `error "TODO..."` / 타입 증인(`undefined :: T`) 외 맨몸 `undefined` 잔존 `0건`을 강제합니다.)
+     (`audit_spec_stubs.py`는 `TODO(spec)` / `error "TODO|FIXME|unimplemented|not implemented|stub"` / 타입 증인(`undefined :: T`) 외 맨몸 `undefined` 잔존 `0건`, `audit_invariants.py`는 `≤ 600 LOC`·`TH`/`QuasiQuotes 0%`·허용 외 `OPTIONS_GHC` 차단·계층 FFI/순수성 경계를 강제합니다.)
 2. **실행 / 플레이 테스트 (Phase-Appropriate Playtest)**
    - 단위 테스트만으로 끝내지 않고 현재 Phase에 맞는 실제 CLI/오프스크린/필름스트립/실입력 워치독 검증을 수행합니다.
    - **Phase 0-A:** `ubx-cli dump-schemas`, `headless-sim`, `verify-golden-cross` (`BLAKE3` 결정론 및 `golden_fixtures/` 바이트 호환).
@@ -45,8 +45,9 @@
    - **Phase 5 ~ Phase 6 / Post-Phase 6-B:** 인터랙티브 실행, 4-Lane 스트레스, 2/3인 Co-op UDP 롤백, `studio --self-test`, `game-next verify-e2e`, `TLS 1.3` 루프백, `metric_integrity`, Rust `ubuntunux-engine` 교차 에셋 호환 테스트.
    - **Phase 7-A ~ Phase 10-C (`v2.5` 프로덕션 엔진 · `FullGraphicsRuntime` · 풀스택 완료선):** `Dual-Res RenderGraph`, `Hybrid 4-MRT G-Buffer Deferred + Hi-Z Indirect + Bindless + MaterialData SSBO`, Slang 서피스 7종, `Decal`/`CSM`/`DPSM`/`GTAO`/`SSR`/`SSGI`/동적 IBL, Compute `Bruneton Sky`/`Froxel Fog`/`FFT Ocean`·통합 `Water`/`Waterfall`, `TAAU+RCAS`(`Upscaler`)/`Bokeh DoF`/`Motion Blur`/`Bloom`/`God-Rays`/`AgX`·`ACES`+`32³` LUT/`16-Bit Retro`, `1.0x` 네이티브 UI/디버그 와이어 & `SceneLoader`, 분리형 공유 `.gltf` 애니 & Layer 1 `Ubx.Sim.Kits.Anim`, 8-bin SAH `SpatialBvh`/`MotorKinematic`/`HitQuery`, `CosmeticWorld` GPU 파티클/`SDL.Audio`/`SDL.Input.GameController`, `.scenario` v2/`PersistenceStore`/`DebugConsoleOverlay`/`PipelinedTwoFrameRing`, **`Phase 10-A`(`dlv-cli phase10-sandbox`) → `Phase 10-B`(`FullGraphicsRuntime` + `present_srgb` + `full_gfx/` 35종 SPIR-V) → `Phase 10-C`(`dlv-app` 풀스택 + `onPreRender`/`TextInput` 훅 + `deploy.py` `full_graphics_enabled`/`phase10_stack_active`)** (**VVL `0/0`**).
    - 모든 검증 산출물은 Git 무시 대상인 로컬 `tmp/<YYYYMMDD_HHMMSS>_<tag>/`에 보관하고, `ubuntunux_asset_manager/tools/cleanup_tmp_runs.py`로 자동 정리합니다(기본: `7일` / `20개` / `500 MB`, 최소 `1개` 유지).
-3. **변경 점검 · 문서 동기화 · 커밋 초안 작성 (`git commit` / `git push` 직접 실행 금지)**
-   - 작업/Phase 완료 시 **`README.md`, `docs/ARCHITECTURE.md`, `docs/IMPLEMENTATION_PLAN.md` 및 호스트 게임 저장소 문서를 항상 함께 갱신**합니다.
+3. **변경 점검 · 문서 국소 동기화 · 커밋 초안 작성 (`git commit` / `git push` 직접 실행 금지)**
+   - 코딩 시 대형 마크다운 대신 호스트의 `python3 scripts/dump_api_header.py --scope engine` (또는 `--package ...`) 자동 시그니처 헤더를 우선 참조합니다.
+   - 설계(`What`) 또는 마일스톤 서브-Phase 완료 상태가 바뀐 경우에만 **모든 검증 통과 후 맨 마지막에 1회**, 관련 섹션만 국소 패치합니다(일상 작업에서 변동 `LOC`/테스트 수 하드코딩 갱신 면제).
    - `git status` 및 `git diff --stat`으로 의도하지 않은 변경이나 임시 파일 혼입 여부를 점검합니다.
    - **에이전트는 절대 직접 `git commit` 또는 `git push`를 실행하지 않습니다.**
    - **engine, asset-manager, game project 저장소 상관없이 여러 저장소를 함께 수정한 경우에도 통합된 단일 커밋 메시지 초안(Conventional Commit 제목 + 핵심 불릿 3~5줄) 1개만 남깁니다.** (커밋과 push는 사용자가 직접 수행합니다.)
@@ -55,15 +56,20 @@
 
 ---
 
-## 1.5 Type-First 스펙 선행 워크플로우 (2-Stage Spec-First) & 로드맵 보호 원칙
+## 1.5 Type-First 3-진입 파이프라인 (2-Stage Spec-First) & 로드맵 보호 원칙
 
-별도의 비실행 슈퍼 헤더 파일로 이중 관리(Drift)하지 않고, **실행 가능한 Haskell 소스(`.hs`) 자체에서 타입·배선을 먼저 고정**합니다.
+별도의 비실행 슈퍼 헤더 파일로 이중 관리(Drift)하지 않고, **실행 가능한 Haskell 소스(`.hs`) 자체의 강타입 시그니처/ADT + 호스트 `scripts/dump_api_header.py` 자동 추출 헤더**를 단일 진실 원천으로 운용합니다.
 
 1. **현 로드맵 보호 원칙:** 현재 진행 중인 **`Phase 7-E ~ Phase 10-C` 완주**가 최우선입니다. 완료된 `Phase 0 ~ Phase 7-D` 모듈은 소급 리팩토링하지 않으며, **신규 Phase 및 본편 도메인 모듈부터** 점진적으로 적용합니다.
-2. **2-Stage Spec-First (스텁 선행 승인) 규칙:**
-   - **Stage 1 (설계 계약 Diff):** 신규 상태 머신·렌더 패스·도메인 규칙을 추가할 때 실제 `.hs` 모듈에 닫힌 ADT·타입 시그니처·상위 배선(Orchestrator)만 먼저 작성하고, 말단 구현은 `error "TODO(spec): ..."` 스텁으로 둔 채 `cabal build all --ghc-options="-Wall -Werror"`를 통과시킵니다. 인간은 압축된 타입/시그니처 Diff를 리뷰·승인합니다.
-   - **Stage 2 (구현 채우기):** 승인 후 말단 본문을 채우고 정적 게이트(`audit_metric_literals.py`, `audit_spec_stubs.py` 0위반, `fourmolu`, `hlint`, `cabal test`) 및 실행/플레이 테스트를 통과시킵니다.
-   - **라우팅 예외:** 타입·인터페이스·상태 전이가 바뀌지 않는 단순 수치 튜닝·내부 최적화·국소 버그 수정은 Stage 1을 생략하고 바로 구현·검증할 수 있습니다.
+2. **3-진입 파이프라인 (`진입 A / B / C`) & `What`/`How` 라우팅:**
+   - **진입 A (자연어 요청):**
+     - *`What` 변경 (신규 모듈·상태 전이·공개 타입/시그니처 변경):* `dump_api_header.py` 참조 → **Stage 1**(실제 `.hs`에 닫힌 ADT·시그니처·상위 배선 + **`_arg` 접두사** `error "TODO(spec): ..."` 스텁 작성 & `cabal build all --ghc-options="-Wall -Werror"` 통과 → 사용자 리뷰·승인) → **Stage 2**(본문 구현 + 정적/런타임 테스트·피드백 반영) → **맨 끝에 `What` 변경 섹션만 마크다운 1회 국소 패치**.
+     - *`How` 전용 소규모 변경 (상수 튜닝·내부 최적화·국소 버그 수정):* **Fast-Path**(Stage 1 생략) → 바로 구현·검증, 마크다운 수정 생략.
+   - **진입 B (사용자가 직접 시그니처/ADT 스텁 수정):** `git diff`의 사용자 식별자·타입 변경을 새 설계 의도로 **절대 우선 존중**(옛 이름으로 복원 금지) → 순수 문법·타입 오류만 최소 교정 → 본문 외과적 패치 + 테스트/피드백 루프 → 맨 끝에 `What` 변경 섹션만 마크다운 1회 국소 패치.
+   - **진입 C (사용자가 직접 구현 본문 수정):** 오류·정적/런타임 테스트 점검 → `git diff` 기반 `What`/`How` 자동 분기:
+     - *`How`만 변경:* 시그니처·마크다운 역반영 생략 후 즉시 종료.
+     - *`What` 변경:* 공개 시그니처/export 정합성 점검 → 맨 끝에 마크다운 관련 섹션 1회 국소 패치.
+   - **`-Wall -Werror` Stage 1 스텁 관용구:** 미사용 인자 에러(`-Werror=unused-matches`) 재시도를 막기 위해 반드시 `_` 접두사 사용 (`myFunc _a _b = error "TODO(spec): ..."`).
 3. **양쪽 엔진 공용 스펙 대비 (`ADR-014`):** `ubuntunux_asset_manager` 공용 계약과 엔진 코어(`ubx-*`) vs 게임 도메인 단방향 경계를 엄격히 유지하여 향후 `ubuntunux-engine`(Rust)과의 공용 계약화 가능성을 보존합니다.
 
 ---
