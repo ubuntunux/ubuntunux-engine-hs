@@ -36,6 +36,7 @@ def main() -> int:
         ("phase7b_verify", [ubx_cli, "phase7b-verify", "--project-root", str(root), "--out-dir", str(run_dir / "phase7b")]),
         ("phase7c_verify", [ubx_cli, "phase7c-verify", "--project-root", str(root), "--out-dir", str(run_dir / "phase7c")]),
         ("phase7d_verify", [ubx_cli, "phase7d-verify", "--project-root", str(root), "--out-dir", str(run_dir / "phase7d")]),
+        ("ultra_verify", [ubx_cli, "ultra-verify", "--project-root", str(root), "--out-dir", str(run_dir / "ultra_verify")]),
     ]
     failed = 0
     for name, cmd in cmds:

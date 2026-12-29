@@ -8,6 +8,7 @@ module Ubx.Render.Vk.Swapchain
   , attachWindowedMeshCache
   , renderWindowedFrame
   , renderWindowedFrameWithRg
+  , renderWindowedFrameWithFullGfx
   , destroyWindowedRenderer
   )
 where
@@ -28,7 +29,15 @@ import Ubx.Core.Schema (RenderFramePacket (..))
 import Ubx.Render.MeshAssets (LoadedMeshData (..))
 import Ubx.Render.Passes.AovInspector (AovInspectConfig)
 import Ubx.Render.Types (RendererConfig (..), ShaderBinaryPair (..))
+import Ubx.Render.UltraShowcase (ShowcaseFrameInputs)
 import Ubx.Render.Vk.Context
+import Ubx.Render.Vk.FullGfxRecord (recordFullGfxUltraFrame)
+import Ubx.Render.Vk.FullGfxRuntime
+  ( FullGraphicsRuntime (..)
+  , readFullGfxFrameResult
+  , uploadFullGfxFrameInputs
+  )
+import Ubx.Render.Vk.FullGfxTypes (FullGfxFrameResult, FullGfxOutput (..))
 import Ubx.Render.Vk.MeshCache (GpuMeshCache, recordMultiMeshScenePass)
 import Ubx.Render.Vk.Offscreen (recordScenePass, uploadCameraUniform)
 import Ubx.Render.Vk.Pipeline
@@ -444,6 +453,55 @@ renderWindowedFrameWithRg r ex packet aovCfg = do
   _ <- Vk.waitForFences ctx.vcDevice (V.singleton r.vwrInFlightFence) True maxBound
   Vk.freeCommandBuffers ctx.vcDevice ctx.vcCommandPool cmds
   pure stats
+
+-- | Present a frame driven by the unified `StoneAge Ultra` `FullGraphicsRuntime`.
+renderWindowedFrameWithFullGfx ::
+  VkWindowedRenderer ->
+  FullGraphicsRuntime ->
+  ShowcaseFrameInputs ->
+  IO FullGfxFrameResult
+renderWindowedFrameWithFullGfx r rt fi = do
+  let ctx = r.vwrCtx
+      isSrgb = r.vwrFormat `elem` [Vk.FORMAT_B8G8R8A8_SRGB, Vk.FORMAT_R8G8B8A8_SRGB]
+  _ <- Vk.waitForFences ctx.vcDevice (V.singleton r.vwrInFlightFence) True (maxBound :: Word64)
+  Vk.resetFences ctx.vcDevice (V.singleton r.vwrInFlightFence)
+  (_, idx) <- Swap.acquireNextImageKHR ctx.vcDevice r.vwrSwapchain maxBound r.vwrImageAvailSem zero
+  let img = r.vwrImages !! fromIntegral idx
+      view = r.vwrViews !! fromIntegral idx
+  lutsBaked <- uploadFullGfxFrameInputs rt fi
+  let alloc :: Vk.CommandBufferAllocateInfo
+      alloc =
+        zero
+          { Vk.commandPool = ctx.vcCommandPool
+          , Vk.level = Vk.COMMAND_BUFFER_LEVEL_PRIMARY
+          , Vk.commandBufferCount = 1
+          }
+  cmds <- Vk.allocateCommandBuffers ctx.vcDevice alloc
+  let cmd = V.head cmds
+  Vk.beginCommandBuffer cmd (zero {Vk.flags = Vk.COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT})
+  recordFullGfxUltraFrame cmd rt.fgrHandles fi lutsBaked (FullGfxSwapchain img view isSrgb)
+  Vk.endCommandBuffer cmd
+  let submit :: Vk.SubmitInfo '[]
+      submit =
+        zero
+          { Vk.waitSemaphores = V.singleton r.vwrImageAvailSem
+          , Vk.waitDstStageMask = V.singleton Vk.PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT
+          , Vk.commandBuffers = V.singleton (Vk.commandBufferHandle cmd)
+          , Vk.signalSemaphores = V.singleton r.vwrRenderDoneSem
+          }
+  Vk.queueSubmit ctx.vcGraphicsQueue (V.singleton (SomeStruct submit)) r.vwrInFlightFence
+  let present :: Swap.PresentInfoKHR '[]
+      present =
+        zero
+          { Swap.waitSemaphores = V.singleton r.vwrRenderDoneSem
+          , Swap.swapchains = V.singleton r.vwrSwapchain
+          , Swap.imageIndices = V.singleton idx
+          }
+  _ <- Swap.queuePresentKHR ctx.vcGraphicsQueue present
+  _ <- Vk.waitForFences ctx.vcDevice (V.singleton r.vwrInFlightFence) True maxBound
+  Vk.freeCommandBuffers ctx.vcDevice ctx.vcCommandPool cmds
+  writeIORef rt.fgrLutsBaked True
+  readFullGfxFrameResult rt fi
 
 destroyWindowedRenderer :: VkWindowedRenderer -> IO ()
 destroyWindowedRenderer r = do

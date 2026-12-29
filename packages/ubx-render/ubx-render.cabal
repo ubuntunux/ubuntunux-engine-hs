@@ -52,6 +52,9 @@ library
     Ubx.Render.SpriteFlipbook
     Ubx.Render.Turnaround
     Ubx.Render.Types
+    Ubx.Render.UltraOptions
+    Ubx.Render.UltraShaders
+    Ubx.Render.UltraShowcase
     Ubx.Render.Vk.Allocator
     Ubx.Render.Vk.AovImages
     Ubx.Render.Vk.AovPass
@@ -65,6 +68,14 @@ library
     Ubx.Render.Vk.EnvScenePass
     Ubx.Render.Vk.EnvSceneRecord
     Ubx.Render.Vk.EnvSceneSetup
+    Ubx.Render.Vk.FullGfxHandles
+    Ubx.Render.Vk.FullGfxMeshes
+    Ubx.Render.Vk.FullGfxRecord
+    Ubx.Render.Vk.FullGfxRecordStages
+    Ubx.Render.Vk.FullGfxRuntime
+    Ubx.Render.Vk.FullGfxSetup
+    Ubx.Render.Vk.FullGfxTypes
+    Ubx.Render.Vk.FullGfxUniforms
     Ubx.Render.Vk.GBuffer
     Ubx.Render.Vk.GBufferTargets
     Ubx.Render.Vk.GraphAssets
@@ -73,12 +84,19 @@ library
     Ubx.Render.Vk.GraphOptLand
     Ubx.Render.Vk.GraphPipes
     Ubx.Render.Vk.IblProbe
+    Ubx.Render.Vk.IfftOceanPass
     Ubx.Render.Vk.Indirect
     Ubx.Render.Vk.MeshCache
     Ubx.Render.Vk.Offscreen
+    Ubx.Render.Vk.OverlayHudPass
+    Ubx.Render.Vk.ParticlesOverlayPass
+    Ubx.Render.Vk.ParticlesOverlayTypes
     Ubx.Render.Vk.Pipeline
+    Ubx.Render.Vk.PostFxRecord
+    Ubx.Render.Vk.PostFxSetup
     Ubx.Render.Vk.Resources
     Ubx.Render.Vk.RgExecutor
+    Ubx.Render.Vk.ShadowAtlasPass
     Ubx.Render.Vk.SkinnedPipeline
     Ubx.Render.Vk.Transfer
     Ubx.Render.Vk.TranslucentPipe

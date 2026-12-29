@@ -18,6 +18,8 @@ module Ubx.Render
   , module Ubx.Render.Skinning
   , module Ubx.Render.SpriteFlipbook
   , module Ubx.Render.Turnaround
+  , module Ubx.Render.UltraShaders
+  , module Ubx.Render.UltraShowcase
   , module Ubx.Render.Vk.Allocator
   , module Ubx.Render.Vk.AovImages
   , module Ubx.Render.Vk.AovPass
@@ -30,6 +32,8 @@ module Ubx.Render
   , module Ubx.Render.Vk.DeferredSetup
   , module Ubx.Render.Vk.EnvScenePass
   , module Ubx.Render.Vk.EnvSceneSetup
+  , module Ubx.Render.Vk.FullGfxRuntime
+  , module Ubx.Render.Vk.FullGfxTypes
   , module Ubx.Render.Vk.GBuffer
   , module Ubx.Render.Vk.GraphExec
   , module Ubx.Render.Vk.GraphExecOpt
@@ -69,6 +73,8 @@ import Ubx.Render.Skinning
 import Ubx.Render.SpriteFlipbook
 import Ubx.Render.Turnaround
 import Ubx.Render.Types
+import Ubx.Render.UltraShaders
+import Ubx.Render.UltraShowcase
 import Ubx.Render.Vk.Allocator
 import Ubx.Render.Vk.AovImages
 import Ubx.Render.Vk.AovPass
@@ -81,6 +87,8 @@ import Ubx.Render.Vk.DeferredLighting
 import Ubx.Render.Vk.DeferredSetup
 import Ubx.Render.Vk.EnvScenePass
 import Ubx.Render.Vk.EnvSceneSetup
+import Ubx.Render.Vk.FullGfxRuntime
+import Ubx.Render.Vk.FullGfxTypes
 import Ubx.Render.Vk.GBuffer
 import Ubx.Render.Vk.GraphExec
 import Ubx.Render.Vk.GraphExecOpt

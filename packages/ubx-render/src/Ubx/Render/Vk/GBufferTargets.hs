@@ -9,6 +9,7 @@ module Ubx.Render.Vk.GBufferTargets
   , createGBufferTargets
   , destroyGBufferTargets
   , createGBufferPipe
+  , createGBufferPipeWithAttrs
   , oneShotGb
   , readbackImageRaw
   , f16ToF32
@@ -90,7 +91,22 @@ destroyGBufferTargets ctx t = do
   destroyImage ctx t.gbtRt0Albedo
 
 createGBufferPipe :: Vk.Device -> Vk.DescriptorSetLayout -> ShaderBinaryPair -> IO GBufferPipeline
-createGBufferPipe dev bindlessDsl shaders = do
+createGBufferPipe dev bindlessDsl =
+  createGBufferPipeWithAttrs
+    dev
+    bindlessDsl
+    [ Vk.VertexInputAttributeDescription 0 0 Vk.FORMAT_R32G32B32_SFLOAT 0
+    , Vk.VertexInputAttributeDescription 1 0 Vk.FORMAT_R32G32B32_SFLOAT 12
+    , Vk.VertexInputAttributeDescription 2 0 Vk.FORMAT_R32G32_SFLOAT 24
+    ]
+
+createGBufferPipeWithAttrs ::
+  Vk.Device ->
+  Vk.DescriptorSetLayout ->
+  [Vk.VertexInputAttributeDescription] ->
+  ShaderBinaryPair ->
+  IO GBufferPipeline
+createGBufferPipeWithAttrs dev bindlessDsl attrList shaders = do
   let pushRange = Vk.PushConstantRange (Vk.SHADER_STAGE_VERTEX_BIT .|. Vk.SHADER_STAGE_FRAGMENT_BIT) 0 16
   pl <-
     Vk.createPipelineLayout
@@ -114,12 +130,7 @@ createGBufferPipe dev bindlessDsl shaders = do
           , Vk.name = TE.encodeUtf8 shaders.sbpFragmentEntry
           }
       vBind = Vk.VertexInputBindingDescription 0 32 Vk.VERTEX_INPUT_RATE_VERTEX
-      vAttrs =
-        V.fromList
-          [ Vk.VertexInputAttributeDescription 0 0 Vk.FORMAT_R32G32B32_SFLOAT 0
-          , Vk.VertexInputAttributeDescription 1 0 Vk.FORMAT_R32G32B32_SFLOAT 12
-          , Vk.VertexInputAttributeDescription 2 0 Vk.FORMAT_R32G32_SFLOAT 24
-          ]
+      vAttrs = V.fromList attrList
       vertInput :: Vk.PipelineVertexInputStateCreateInfo '[]
       vertInput =
         zero

@@ -269,14 +269,14 @@ flowchart LR
 - **구현 항목:** `openProjectVfs "."` 경유 `.scene`/`.hfield`/리깅 `tyranno_lancer`(공유 클립 3종)+무장 소켓+`kaiju_bargas`+`.fx`+`.scenario`+`.bank` 로드 → `Anim` + SAH `SpatialBvh` + `MotorKinematic` + 3D `HitQuery` + `CameraRig`(`CameraCutInputHold`) + `TacticalAi` + GPU 파티클/리본 + `1.0x` 한글 오버레이 + `AudioDevice`/`InputDevices`/`DebugConsoleOverlay`/`PersistenceStore`/`Watchdog` 전 기능 동시 관통.
 - **검증 게이트:** `determinism_isolated: true`, `hits_landed > 0`, `ImpactSync ≤ 16.67~33ms`, `foot_skate` 실측, VFX/HUD PNG 시각 확인, **VVL `0/0`**.
 
-#### Phase 10-B: 통합 실시간 `FullGraphicsRuntime` 기본 활성화 & 35종 `full_gfx/` SPIR-V 번들링 (`480117e`/`c82aa97` 대칭)
-- **목표:** 개별 검증 패스에 나뉘어 있던 `Phase 7-B ~ 9-B` 전 현대 그래픽스 기능을 **단일 실시간 렌더러 경로(`windowed` 스왑체인 + `headless` 오프스크린 공통)**에 통합해 `dlv-app`에서 **기본 활성화**합니다(`retro_16bit`만 HD 선명도 유지를 위해 기본 OFF).
-- **대상 파일 (`≤ 600 LOC`):** `ubx-render/src/Ubx/Render/Vk/{FullGfxTypes.hs, FullGfxSetup.hs, FullGfxDefaults.hs, FullGfxRecord.hs, FullGfxPresent.hs, FullGfxRuntime.hs}`, `ubx-pipeline/src/Ubx/Pipeline/ForgeBridge.hs`, `dino-lancer-v/packages/dlv-cli/src/ExportCmd.hs`, `dino-lancer-v/packages/dlv-app/src/App/FullShaders.hs`
-- **구현 항목:**
-  1. `Hi-Z` Indirect 4-MRT `G-Buffer` → `Deferred Decal` + Dynamic Cubemap IBL + `GTAO/SSR/SSGI` → **Linear-HDR `deferred_lighting_hdr.comp`** → Bruneton 3-LUT + 3D Froxel + **Linear-HDR `atmo_deferred_composite.comp`** → GPU 파티클/리본/12~15fps 플립북 → **`0.67x → 1.0x` `TAAU + RCAS`** → `Motion Blur`/`Bokeh DoF`/`CoD Bloom`/`God-Rays`/`Auto-Exposure`/`Tonemap` (`ACES Filmic`/`AgX` + `32³` LUT + Vignette + 특촬 필름/클린 `F1` & 플래시 클램프 `F3`) → `Stylized Ink Outline` → 선택형 `16-Bit Retro` → `1.0x` 네이티브 `FreeType2` 한글 HUD(반투명 배경판) + `debug_wire.slang`.
-  2. **`present_srgb` SRGB-안전 스왑체인 블릿/스테이징 복사:** `VK_FORMAT_B8G8R8A8_SRGB` 스왑체인 이중 감마 밝아짐 원천 차단.
-  3. **`dlv-cli export-shaders`:** `static_pbr.{vert,frag}` + **`shaders/spirv/full_gfx/` 35종 SPIR-V + `.reflect.json`** 출력(`--spirv-dir/full_gfx` → `./shaders/spirv/full_gfx` → `forge_cli cook-shd --source` 폴백).
-- **검증 게이트:** `dlv-app --mode headless --max-frames 24`에서 `full_graphics_enabled: true`, `final_frame.png` 시각 확인(이중 감마 없음·선명한 한글 HUD), **VVL `0/0`**.
+#### Phase 10-B: 통합 실시간 `FullGraphicsRuntime` (`StoneAge Ultra` 13단계 파이프라인, 렌더러 단독 완료)
+- **목표:** 게임 로직 없이도 모든 `StoneAge Ultra` 렌더링 요소를 단일 실시간 렌더러 경로(`windowed` 스왑체인 + `headless` 오프스크린 공통)에서 실제로 실행·검증합니다(`retro_16bit` 기본 OFF).
+- **구현 모듈:** `ubx-render/src/Ubx/Render/{UltraOptions.hs, UltraShaders.hs, UltraShowcase.hs}`, `ubx-render/src/Ubx/Render/Vk/{FullGfxTypes.hs, FullGfxHandles.hs, FullGfxMeshes.hs, FullGfxUniforms.hs, FullGfxSetup.hs, FullGfxRecord.hs, FullGfxRecordStages.hs, FullGfxRuntime.hs, ShadowAtlasPass.hs, IfftOceanPass.hs, PostFxSetup.hs, PostFxRecord.hs, ParticlesOverlayTypes.hs, ParticlesOverlayPass.hs, OverlayHudPass.hs}`, `ubx-cli/src/UltraVerifyCmd.hs`, `dlv-app/src/App/UltraLoop.hs` (`--showcase-ultra`).
+- **핵심 구현 항목:**
+  1. 13단계 `StoneAge Ultra` 프레임 그래프: BRDF/Bruneton 다중 산란 LUT 베이크 → `Hi-Z` Indirect 4-MRT `G-Buffer`(6 아키타입) → 4-Cascade CSM(`PCSS`) + 4-Light DPSM → 2D Butterfly IFFT Ocean/Caustics/Waterfall → 동적 큐브맵 IBL → Decal/Min-Z → `GTAO`/`SSR`/`SSGI`/3D Cluster → 3D Froxel Fog → Deferred Lighting Ultra → 대기·구름/투명 물/GPU 파티클 → `Auto-Exposure`/`God-Rays`/`Bokeh DoF`/`TAAU+RCAS`/`Karis Bloom`/`Motion Blur`/`AgX Punchy`·`ACES`+`32³` LUT/특촬 필름 → `1.0x` 한글 HUD/DebugWire + `present_srgb`.
+  2. `resetFullGfxTemporalHistory`에서 `pfrHistoryValid`·노출·파티클·Froxel/Hi-Z 재사용을 일괄 초기화해 반복 실행 결정론을 보장합니다.
+  3. `ubx-cli ultra-verify`에서 8×8 블록 평균 휘도 `MSSIM` + `MAD`/`max_delta`로 핵심·추가 토글 델타, Hi-Z 컬링, `1.0x`/`0.67x` Dual-Res, AOV PNG, **VVL `0/0`**을 검증합니다.
+- **검증 결과:** `ubx-cli ultra-verify`, `dlv-app --mode headless --showcase-ultra`, `verify_engine.py`, `./run_test.sh --profile quick --static` 전 항목 PASS (**VVL `0/0`**). *(본편 라이브 훅·`deploy.py` 통합은 `Phase 10-C` 범위)*
 
 #### Phase 10-C: `dlv-app` Phase 10 풀스택 실전 통합 · 런타임 확장 훅 & `deploy.py` 동결 (`cb9c137`/`abb9e6e` 대칭 — **즉시 본편 제작 돌입 완료선**)
 - **목표:** `Phase 10-A` 검증 기능 전체를 실제 실행 앱 `dlv-app`에 기본 통합하고, 범용 엔진 확장 훅을 개방해 **코드 수정 없이 에셋/시나리오 추가만으로 곧바로 본편 제작에 들어갈 수 있는 상태**를 완료합니다.

@@ -10,6 +10,7 @@ import Test.Tasty
 import Test.Tasty.HUnit
 import Ubx.Core.Math (Transform (..), Vec3 (..), Vec4 (..), v3Zero)
 import Ubx.Render
+import Ubx.Render.UltraOptions
 import Vulkan.Core10 qualified as Vk
 
 main :: IO ()
@@ -168,4 +169,33 @@ main =
           BS.index dec 3 @?= 255
           assertBool "brighter pixel > dark pixel" (BS.index dec 4 > 150)
           BS.index dec 7 @?= 255
+      , testCase "StoneAge Ultra options, presets, render graph, showcase determinism, & GPU struct sizes" $ do
+          let u = stoneAgeUltraDefaults
+          u.uroPreset @?= PresetUltra
+          u.uroCsmCascades @?= 4
+          u.uroPointShadowMode @?= PointShadowDpsm
+          u.uroOceanQuality @?= OceanUltra
+          u.uroToneMapping @?= ToneMapAgX
+          uroCsmCascades (applyUltraPreset PresetLow u) @?= 1
+          uroEnableVolumetricFog (applyUltraPreset PresetMedium u) @?= False
+          uroEnableSsgi (applyUltraPreset PresetHigh u) @?= False
+          uroPreset (applyUltraPreset PresetUltra (applyUltraPreset PresetLow u)) @?= PresetUltra
+          uroPreset (applyUltraPreset PresetCustom u) @?= PresetCustom
+          let gFull = compileUltraRenderGraph u
+          length gFull.cugActivePasses @?= 13
+          length gFull.cugSkippedPasses @?= 0
+          let gLow = compileUltraRenderGraph (applyUltraPreset PresetLow u)
+          assertBool "low skips froxel fog" (UPassFroxelFog `elem` gLow.cugSkippedPasses)
+          sizeOf (undefined :: CullCameraUbo) @?= 160
+          sizeOf (undefined :: ClusterCameraUbo) @?= 160
+          sizeOf (undefined :: UltraLightingUbo) @?= 720
+          sizeOf (undefined :: FroxelUltraUbo) @?= 544
+          sizeOf (undefined :: GpuParticle) @?= 80
+          sizeOf (undefined :: DebugWireVertex) @?= 28
+          sizeOf (undefined :: Sprite2dVertex) @?= 36
+          let (_, fiA) = stepShowcaseDirector (1 / 60) 960 540 emptyShowcaseInput initialShowcaseState
+              (_, fiB) = stepShowcaseDirector (1 / 60) 960 540 emptyShowcaseInput initialShowcaseState
+          fiA @?= fiB
+          assertBool "showcase draws populated" (length fiA.sfiDraws >= 16)
+          assertBool "showcase lights populated" (length fiA.sfiLights >= 24)
       ]

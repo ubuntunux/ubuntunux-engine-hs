@@ -10,6 +10,7 @@ module Ubx.Render.Vk.AovPass
   , resizeAovOutput
   , listAovTargets
   , recordAovInspector
+  , recordAovLiveView
   , destroyAovInspectorPass
   )
 where
@@ -226,7 +227,6 @@ recordAovInspector ::
   IO ()
 recordAovInspector pass cmd cfg internalColorView displayImage displayW displayH = do
   reg <- readIORef pass.aipRegistered
-  outImg <- readIORef pass.aipOutputStorage
   let (viewType, v2d, vArr, v3d, vCube) =
         if cfg.aicTargetName == "internal_color"
           then
@@ -273,7 +273,43 @@ recordAovInspector pass cmd cfg internalColorView displayImage displayW displayH
                 , pass.aipFb3d.oaiView
                 , target.oaiView
                 )
-      mkSampled b v =
+  recordAovBoundViews pass cmd cfg viewType v2d vArr v3d vCube displayImage displayW displayH
+
+-- | Directly inspect a live `2D` / `2DArray` / `3D` / `Cube` `Vk.ImageView` without allocating.
+recordAovLiveView ::
+  AovInspectorPass ->
+  Vk.CommandBuffer ->
+  AovViewType ->
+  Vk.ImageView ->
+  AovInspectConfig ->
+  Vk.Image ->
+  Word32 ->
+  Word32 ->
+  IO ()
+recordAovLiveView pass cmd viewType liveView cfg displayImage displayW displayH =
+  let (v2d, vArr, v3d, vCube) = case viewType of
+        AovTexture2D -> (liveView, pass.aipFb2dArray.oaiView, pass.aipFb3d.oaiView, pass.aipFbCube.oaiView)
+        AovTexture2DArray -> (pass.aipFb2d.oaiView, liveView, pass.aipFb3d.oaiView, pass.aipFbCube.oaiView)
+        AovTexture3D -> (pass.aipFb2d.oaiView, pass.aipFb2dArray.oaiView, liveView, pass.aipFbCube.oaiView)
+        AovTextureCube -> (pass.aipFb2d.oaiView, pass.aipFb2dArray.oaiView, pass.aipFb3d.oaiView, liveView)
+   in recordAovBoundViews pass cmd cfg viewType v2d vArr v3d vCube displayImage displayW displayH
+
+recordAovBoundViews ::
+  AovInspectorPass ->
+  Vk.CommandBuffer ->
+  AovInspectConfig ->
+  AovViewType ->
+  Vk.ImageView ->
+  Vk.ImageView ->
+  Vk.ImageView ->
+  Vk.ImageView ->
+  Vk.Image ->
+  Word32 ->
+  Word32 ->
+  IO ()
+recordAovBoundViews pass cmd cfg viewType v2d vArr v3d vCube displayImage displayW displayH = do
+  outImg <- readIORef pass.aipOutputStorage
+  let mkSampled b v =
         zero
           { Vk.dstSet = pass.aipDescSet
           , Vk.dstBinding = b

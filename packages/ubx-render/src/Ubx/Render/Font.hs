@@ -22,6 +22,7 @@ import Data.Text qualified as T
 import Data.Vector.Storable qualified as VS
 import Data.Word (Word8)
 import System.Directory (doesFileExist)
+import System.Environment (lookupEnv)
 #ifdef UBX_FREETYPE_FONT
 import Data.ByteString (ByteString)
 import Data.ByteString qualified as BS
@@ -74,6 +75,29 @@ data FontAtlas = FontAtlas
 defaultKoreanFontPath :: FilePath
 defaultKoreanFontPath = "/usr/share/fonts/opentype/noto/NotoSansCJK-Medium.ttc"
 
+-- | Resolve the first existing Korean font path across explicit path, `UBX_FONT_PATH`,
+-- bundled project paths, and OS fallbacks (Linux/Windows/macOS).
+resolveKoreanFontPath :: FilePath -> IO (Maybe FilePath)
+resolveKoreanFontPath explicitPath = do
+  mEnv <- lookupEnv "UBX_FONT_PATH"
+  let candidates =
+        [explicitPath | not (null explicitPath)]
+          <> [p | Just p <- [mEnv], not (null p)]
+          <> [ "assets/fonts/engine/NotoSansKR-Medium.ttf"
+             , "ubuntunux-engine-hs/assets/fonts/engine/NotoSansKR-Medium.ttf"
+             , "/usr/share/fonts/opentype/noto/NotoSansCJK-Medium.ttc"
+             , "/usr/share/fonts/truetype/noto/NotoSansKR-Regular.ttf"
+             , "/usr/share/fonts/truetype/nanum/NanumGothic.ttf"
+             , "C:/Windows/Fonts/malgun.ttf"
+             , "C:/Windows/Fonts/malgunbd.ttf"
+             , "/System/Library/Fonts/AppleSDGothicNeo.ttc"
+             ]
+      pickFirst [] = pure Nothing
+      pickFirst (p : ps) = do
+        ok <- doesFileExist p
+        if ok then pure (Just p) else pickFirst ps
+  pickFirst candidates
+
 -- | Builds a glyph atlas covering every distinct character in the given text list.
 buildTextFontAtlas :: Int -> [Text] -> IO FontAtlas
 buildTextFontAtlas = rasterizeKoreanTextAtlas defaultKoreanFontPath
@@ -81,16 +105,16 @@ buildTextFontAtlas = rasterizeKoreanTextAtlas defaultKoreanFontPath
 rasterizeKoreanTextAtlas :: FilePath -> Int -> [Text] -> IO FontAtlas
 rasterizeKoreanTextAtlas fontPath pxH linesTxt = do
   let uniqChars = Map.keys (Map.fromList [(c, ()) | t <- linesTxt, c <- T.unpack t])
-  exists <- doesFileExist fontPath
+  mResolved <- resolveKoreanFontPath fontPath
 #ifdef UBX_FREETYPE_FONT
-  if exists
-    then do
-      fontBytes <- BS.readFile fontPath
+  case mResolved of
+    Just resolved -> do
+      fontBytes <- BS.readFile resolved
       pairs <- mapM (rasterizeOneFt fontBytes pxH) uniqChars
-      pure (FontAtlas (T.pack fontPath) pxH 4 "freetype2_memory_4x_scurve" (Map.fromList pairs))
-    else pure (fallbackAtlas fontPath pxH uniqChars)
+      pure (FontAtlas (T.pack resolved) pxH 4 "freetype2_memory_4x_scurve" (Map.fromList pairs))
+    Nothing -> pure (fallbackAtlas fontPath pxH uniqChars)
 #else
-  let _ = exists
+  let _ = mResolved
   pure (fallbackAtlas fontPath pxH uniqChars)
 #endif
 

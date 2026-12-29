@@ -25,6 +25,7 @@ executable ubx-cli
     Phase7bCmd
     Phase7cCmd
     Phase7dCmd
+    UltraVerifyCmd
   ghc-options: -threaded -rtsopts "-with-rtsopts=-N --nonmoving-gc -A32m"
   build-depends:
     aeson >= 2.1,
