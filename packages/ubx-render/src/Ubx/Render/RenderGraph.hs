@@ -3,6 +3,9 @@
 module Ubx.Render.RenderGraph
   ( RenderFeature (..)
   , allRenderFeatures
+  , RenderResourceId (..)
+  , allRenderResources
+  , renderResourceName
   , RenderPassNode (..)
   , CompiledBarrier (..)
   , CompiledRenderGraph (..)
@@ -46,16 +49,41 @@ instance FromJSON RenderFeature
 allRenderFeatures :: [RenderFeature]
 allRenderFeatures = [minBound .. maxBound]
 
+data RenderResourceId
+  = ResSceneDepth
+  | ResHizMips
+  | ResShadowAtlas
+  | ResHdrColor
+  | ResFogVol
+  | ResLdrColor
+  | ResPresentTarget
+  deriving stock (Eq, Ord, Show, Enum, Bounded, Generic)
+
+instance ToJSON RenderResourceId
+instance FromJSON RenderResourceId
+
+allRenderResources :: [RenderResourceId]
+allRenderResources = [minBound .. maxBound]
+
+renderResourceName :: RenderResourceId -> Text
+renderResourceName ResSceneDepth = "scene_depth"
+renderResourceName ResHizMips = "hiz_mips"
+renderResourceName ResShadowAtlas = "shadow_atlas"
+renderResourceName ResHdrColor = "hdr_color"
+renderResourceName ResFogVol = "fog_vol"
+renderResourceName ResLdrColor = "ldr_color"
+renderResourceName ResPresentTarget = "present_target"
+
 data RenderPassNode = RenderPassNode
   { rpnFeature :: !RenderFeature
   , rpnName :: !Text
-  , rpnReads :: ![Text]
-  , rpnWrites :: ![Text]
+  , rpnReads :: ![RenderResourceId]
+  , rpnWrites :: ![RenderResourceId]
   }
   deriving stock (Eq, Show, Generic)
 
 data CompiledBarrier = CompiledBarrier
-  { cbResource :: !Text
+  { cbResource :: !RenderResourceId
   , cbFromPass :: !Text
   , cbToPass :: !Text
   }
@@ -71,21 +99,21 @@ data CompiledRenderGraph = CompiledRenderGraph
 
 defaultPassTable :: [RenderPassNode]
 defaultPassTable =
-  [ RenderPassNode FeatureZPrepass "z_prepass" [] ["scene_depth"]
-  , RenderPassNode FeatureHiZ "hiz_pyramid" ["scene_depth"] ["hiz_mips"]
-  , RenderPassNode FeatureShadow "shadow_csm" [] ["shadow_atlas"]
-  , RenderPassNode FeatureMainPbr "main_pbr" ["scene_depth", "hiz_mips", "shadow_atlas"] ["hdr_color"]
-  , RenderPassNode FeatureSkinned "skinned_pbr" ["scene_depth", "shadow_atlas"] ["hdr_color"]
-  , RenderPassNode FeatureLandscape "landscape_cdlod" ["scene_depth", "shadow_atlas"] ["hdr_color"]
-  , RenderPassNode FeatureOcean "fft_ocean" ["scene_depth"] ["hdr_color"]
-  , RenderPassNode FeatureVolumetrics "froxel_fog" ["scene_depth", "shadow_atlas"] ["fog_vol"]
-  , RenderPassNode FeatureSprite2d "sprite_flipbook" ["scene_depth"] ["hdr_color"]
+  [ RenderPassNode FeatureZPrepass "z_prepass" [] [ResSceneDepth]
+  , RenderPassNode FeatureHiZ "hiz_pyramid" [ResSceneDepth] [ResHizMips]
+  , RenderPassNode FeatureShadow "shadow_csm" [] [ResShadowAtlas]
+  , RenderPassNode FeatureMainPbr "main_pbr" [ResSceneDepth, ResHizMips, ResShadowAtlas] [ResHdrColor]
+  , RenderPassNode FeatureSkinned "skinned_pbr" [ResSceneDepth, ResShadowAtlas] [ResHdrColor]
+  , RenderPassNode FeatureLandscape "landscape_cdlod" [ResSceneDepth, ResShadowAtlas] [ResHdrColor]
+  , RenderPassNode FeatureOcean "fft_ocean" [ResSceneDepth] [ResHdrColor]
+  , RenderPassNode FeatureVolumetrics "froxel_fog" [ResSceneDepth, ResShadowAtlas] [ResFogVol]
+  , RenderPassNode FeatureSprite2d "sprite_flipbook" [ResSceneDepth] [ResHdrColor]
   , RenderPassNode
       FeatureLookDevPostFx
       "lookdev_postfx"
-      ["hdr_color", "fog_vol", "scene_depth"]
-      ["ldr_color"]
-  , RenderPassNode FeatureUi "ui_overlay" ["ldr_color"] ["present_target"]
+      [ResHdrColor, ResFogVol, ResSceneDepth]
+      [ResLdrColor]
+  , RenderPassNode FeatureUi "ui_overlay" [ResLdrColor] [ResPresentTarget]
   ]
 
 -- | Compiles only enabled passes, derives write->read Synchronization2 barriers,
@@ -116,7 +144,7 @@ compileRenderGraph enabled =
               upd mm r = Map.insertWith (\(a1, b1) (a2, b2) -> (min a1 a2, max b1 b2)) r (idx, idx) mm
            in foldl' upd m touched
         lifetimes = Map.toList (foldl' recordUse Map.empty indexed)
-        transients = [iv | (r, iv) <- lifetimes, r /= "present_target"]
+        transients = [iv | (r, iv) <- lifetimes, r /= ResPresentTarget]
         nonOverlap (s1, e1) (s2, e2) = e1 < s2 || e2 < s1
         pairs [] = 0
         pairs (x : xs) = length (filter (nonOverlap x) xs) + pairs xs

@@ -25,6 +25,10 @@ main =
           let gMin = compileRenderGraph (Set.fromList [FeatureZPrepass, FeatureMainPbr])
           length gMin.crgActivePasses @?= 2
           length gMin.crgCulledFeatures @?= 9
+          gMin.crgBarriers @?= [CompiledBarrier ResSceneDepth "z_prepass" "main_pbr"]
+          assertBool "transient alias pairs computed" (gFull.crgTransientAliases > 0)
+          length allRenderResources @?= 7
+          renderResourceName ResPresentTarget @?= "present_target"
       , testCase "L1VramPool enforces budget & ZeroPopLod applies SSE ±10% hysteresis" $ do
           let p0 = newL1VramPool 100
           case allocVramSlot "tex_a" 60 True p0 of

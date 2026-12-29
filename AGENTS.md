@@ -31,12 +31,13 @@
 
 1. **의도 대조 & 정적 검증 (Static Verification)**
    - 아래 6대 불변식(`≤ 600 LOC`, `TemplateHaskell 0%`, `unsafePerformIO` 금지, Layer 0/1 순수성 등)을 변경 코드와 대조합니다.
-   - 코드 구현이 시작된 시점부터 아래 3종 게이트를 경고 0건·실패 0건으로 통과시킵니다:
+   - 코드 구현이 시작된 시점부터 아래 정적 게이트를 경고 0건·실패 0건으로 통과시킵니다 (호스트 게임 루트에서 `audit_metric_literals.py`·`audit_spec_stubs.py` 병행):
      ```bash
      fourmolu --mode check packages
      hlint packages
      cabal test all --enable-tests --ghc-options="-Wall -Werror"
      ```
+     (`audit_spec_stubs.py`는 `TODO(spec)` / `error "TODO..."` / 타입 증인(`undefined :: T`) 외 맨몸 `undefined` 잔존 `0건`을 강제합니다.)
 2. **실행 / 플레이 테스트 (Phase-Appropriate Playtest)**
    - 단위 테스트만으로 끝내지 않고 현재 Phase에 맞는 실제 CLI/오프스크린/필름스트립/실입력 워치독 검증을 수행합니다.
    - **Phase 0-A:** `ubx-cli dump-schemas`, `headless-sim`, `verify-golden-cross` (`BLAKE3` 결정론 및 `golden_fixtures/` 바이트 호환).
@@ -51,6 +52,19 @@
    - **engine, asset-manager, game project 저장소 상관없이 여러 저장소를 함께 수정한 경우에도 통합된 단일 커밋 메시지 초안(Conventional Commit 제목 + 핵심 불릿 3~5줄) 1개만 남깁니다.** (커밋과 push는 사용자가 직접 수행합니다.)
 4. **마일스톤 브리핑 (Review Briefing)**
    - 클릭 가능한 파일 링크, 핵심 계약·불변식, 정적/실행 검증 실측 수치, 제안 커밋 메시지 초안을 간결하게 보고합니다.
+
+---
+
+## 1.5 Type-First 스펙 선행 워크플로우 (2-Stage Spec-First) & 로드맵 보호 원칙
+
+별도의 비실행 슈퍼 헤더 파일로 이중 관리(Drift)하지 않고, **실행 가능한 Haskell 소스(`.hs`) 자체에서 타입·배선을 먼저 고정**합니다.
+
+1. **현 로드맵 보호 원칙:** 현재 진행 중인 **`Phase 7-E ~ Phase 10-C` 완주**가 최우선입니다. 완료된 `Phase 0 ~ Phase 7-D` 모듈은 소급 리팩토링하지 않으며, **신규 Phase 및 본편 도메인 모듈부터** 점진적으로 적용합니다.
+2. **2-Stage Spec-First (스텁 선행 승인) 규칙:**
+   - **Stage 1 (설계 계약 Diff):** 신규 상태 머신·렌더 패스·도메인 규칙을 추가할 때 실제 `.hs` 모듈에 닫힌 ADT·타입 시그니처·상위 배선(Orchestrator)만 먼저 작성하고, 말단 구현은 `error "TODO(spec): ..."` 스텁으로 둔 채 `cabal build all --ghc-options="-Wall -Werror"`를 통과시킵니다. 인간은 압축된 타입/시그니처 Diff를 리뷰·승인합니다.
+   - **Stage 2 (구현 채우기):** 승인 후 말단 본문을 채우고 정적 게이트(`audit_metric_literals.py`, `audit_spec_stubs.py` 0위반, `fourmolu`, `hlint`, `cabal test`) 및 실행/플레이 테스트를 통과시킵니다.
+   - **라우팅 예외:** 타입·인터페이스·상태 전이가 바뀌지 않는 단순 수치 튜닝·내부 최적화·국소 버그 수정은 Stage 1을 생략하고 바로 구현·검증할 수 있습니다.
+3. **양쪽 엔진 공용 스펙 대비 (`ADR-014`):** `ubuntunux_asset_manager` 공용 계약과 엔진 코어(`ubx-*`) vs 게임 도메인 단방향 경계를 엄격히 유지하여 향후 `ubuntunux-engine`(Rust)과의 공용 계약화 가능성을 보존합니다.
 
 ---
 
