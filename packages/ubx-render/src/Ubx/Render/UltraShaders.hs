@@ -151,14 +151,15 @@ loadUltraShaderBundle mSpirv root = do
   e7b <- loadPhase7bShaderSuite mSpirv root
   e7c <- loadPhase7cShaderSuite mSpirv root
   e7d <- loadPhase7dShaderSuite mSpirv root
-  cHiz <- loadComp mSpirv root "hiz_cull_ultra" "glsl/culling/hiz_cull_ultra.comp"
+  cHiz <- loadComp mSpirv root "hiz_cull_compact_ultra" "glsl/culling/hiz_cull_compact_ultra.comp"
   cOceanInit <- loadComp mSpirv root "fft_ocean_init" "glsl/ocean/fft_ocean_init.comp"
   cOceanBt <- loadComp mSpirv root "fft_ocean_butterfly" "glsl/ocean/fft_ocean_butterfly.comp"
   cBrdf <- loadComp mSpirv root "brdf_lut" "glsl/lighting/brdf_lut.comp"
   cCluster <- loadComp mSpirv root "cluster_cull_lights" "glsl/lighting/cluster_cull_lights.comp"
   cDefUltra <-
     loadComp mSpirv root "deferred_lighting_ultra" "glsl/lighting/deferred_lighting_ultra.comp"
-  cFroxUltra <- loadComp mSpirv root "froxel_inject_ultra" "glsl/volumetrics/froxel_inject_ultra.comp"
+  cFroxUltra <-
+    loadComp mSpirv root "froxel_inject_atlas_ultra" "glsl/volumetrics/froxel_inject_atlas_ultra.comp"
   cAtmoMs <- loadComp mSpirv root "atmo_multi_scatter" "glsl/atmosphere/atmo_multi_scatter.comp"
   cAtmoUltra <-
     loadComp mSpirv root "atmo_ultra_composite" "glsl/atmosphere/atmo_ultra_composite.comp"

@@ -37,7 +37,7 @@ data GpuImageMipChain = GpuImageMipChain
   , gimcMipLevels :: !Word32
   }
 
--- | 160-byte UBO matching `glsl/culling/hiz_cull_ultra.comp`.
+-- | 160-byte UBO matching `glsl/culling/hiz_cull_compact_ultra.comp`.
 data CullCameraUbo = CullCameraUbo
   { ccuPrevViewProj :: !Mat4
   , ccuFrustumPlanes :: !(Vec4, Vec4, Vec4, Vec4, Vec4, Vec4)
@@ -187,7 +187,7 @@ instance Storable UltraLightingUbo where
     pokeByteOff p 684 cd
     pokeByteOff p 688 u.uluNearFarPad
 
--- | 544-byte UBO matching `glsl/volumetrics/froxel_inject_ultra.comp`.
+-- | 544-byte UBO matching `glsl/volumetrics/froxel_inject_atlas_ultra.comp`.
 data FroxelUltraUbo = FroxelUltraUbo
   { fuuInvViewProj :: !Mat4
   , fuuPrevViewProj :: !Mat4

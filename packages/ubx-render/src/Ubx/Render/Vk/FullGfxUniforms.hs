@@ -80,7 +80,7 @@ archetypeFlagsOf "water" = 6
 archetypeFlagsOf "stylized_fx" = 7
 archetypeFlagsOf _ = 0
 
--- | Places `"standard"` draws strictly first (`0 .. stdCount - 1`) so `hiz_cull_ultra`
+-- | Places `"standard"` draws strictly first (`0 .. stdCount - 1`) so `hiz_cull_compact_ultra`
 -- compacts indirect commands solely for standard opaque geometry.
 partitionShowcaseDraws :: [ShowcaseDrawItem] -> ([ShowcaseDrawItem], [ShowcaseDrawItem])
 partitionShowcaseDraws = partition (\d -> d.sdiArchetype == "standard")
