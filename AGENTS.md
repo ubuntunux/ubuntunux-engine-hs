@@ -20,8 +20,9 @@
    - 스키마나 포맷 차이가 발견되면 `docs/ARCHITECTURE.md`와 `docs/IMPLEMENTATION_PLAN.md`를 먼저 동기화한 뒤 코드를 작성합니다.
 - **현재 감사 기준선 (`2026-12-29`, `v2.5`):** `RustEngine3D @ 33629d9` (`67,081 LOC`) · `StoneAge @ d2b7a9ab` (`175,566 LOC`) · `ubuntunux-engine @ cb9c137` (`GoldenHammer @ abb9e6e` 풀스택 완료) · `ubuntunux_asset_manager @ 3f27f99` (51종 셰이더 · `export_anim.py` · `core_schema/src/anim.rs` 완료)
 
-3. **공용 에셋 매니저 단일 원천 (`ADR-014`):**
+3. **공용 에셋 매니저 단일 원천 (`ADR-014`) & 동기화 게이트:**
    - `ubuntunux_asset_manager/`는 언어 중립 공용 서브모듈입니다. 쿠커·익스포터·오디오 파이프라인을 Haskell로 중복 재작성하지 않고 `forge_cli` 및 Python 도구를 그대로 공유하며, Haskell 런타임은 `ASSET_FORMAT_SPEC.md`의 읽기·검증 계약만 구현합니다.
+   - 수정/셰이더 추가 전 반드시 [`ubuntunux_asset_manager/AGENTS.md`](ubuntunux_asset_manager/AGENTS.md) §0에 따라 호스트 루트에서 `python3 scripts/audit_submodule_sync.py --fetch --strict`를 통과시키고, 기존 공용 셰이더 바인딩/레이아웃을 덮어쓰지 않고 **Additive-Only**로 확장하며 **`ubuntunux_asset_manager` → `ubuntunux-engine-hs` → `dino-lancer-v`** 상향(Bottom-Up) 순서로 반영합니다.
 
 ---
 
