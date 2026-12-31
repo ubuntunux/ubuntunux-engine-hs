@@ -12,10 +12,8 @@ import Data.ByteString qualified as BS
 import Data.Text (Text)
 import Data.Text qualified as T
 import GHC.Generics (Generic)
-import System.Directory (doesFileExist)
-import System.FilePath (replaceExtension, (</>))
 import Ubx.Core.Schema (ShaderReflectArtifact (..), ShaderReflectData (..), validateShaderArtifact)
-import Ubx.Render.Shaders (loadOrCookShaderSource)
+import Ubx.Render.Shaders (loadOrCookShaderSource, resolveShaderReflectPath)
 import Ubx.Render.Types (ShaderBinaryPair (..))
 
 data Phase7bShaderSuiteReport = Phase7bShaderSuiteReport
@@ -60,19 +58,6 @@ glslComputes =
   , ("hiz_cull", "glsl/culling/hiz_cull.comp")
   ]
 
-resolveReflectPath :: Maybe FilePath -> FilePath -> FilePath -> IO (Maybe FilePath)
-resolveReflectPath mSpirvDir root spvName = do
-  let refName = replaceExtension spvName ".reflect.json"
-      cands =
-        maybe [] (\d -> [d </> refName]) mSpirvDir
-          <> [root </> "tmp" </> "latest" </> "cooked_shaders" </> refName]
-  go cands
- where
-  go [] = pure Nothing
-  go (p : ps) = do
-    ok <- doesFileExist p
-    if ok then pure (Just p) else go ps
-
 loadOneShader ::
   Maybe FilePath ->
   FilePath ->
@@ -87,7 +72,7 @@ loadOneShader mSpirvDir root relSrc stage mEp mInc spvName = do
   case eSpv of
     Left err -> pure (Left err)
     Right spv -> do
-      mRef <- resolveReflectPath mSpirvDir root spvName
+      mRef <- resolveShaderReflectPath mSpirvDir root spvName
       case mRef of
         Nothing -> pure (Left ("missing reflection sidecar for " <> T.pack spvName))
         Just refPath -> do

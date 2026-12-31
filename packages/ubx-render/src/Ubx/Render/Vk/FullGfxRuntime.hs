@@ -4,8 +4,13 @@
 -- | Lifetime, frame upload, GPU telemetry readback, and submission wrapper for `StoneAge Ultra`.
 module Ubx.Render.Vk.FullGfxRuntime
   ( FullGraphicsRuntime (..)
+  , FullGraphicsFrameExtras (..)
+  , emptyFullGraphicsFrameExtras
+  , applyFullGfxFrameExtras
   , createFullGraphicsRuntime
+  , createFullGraphicsRuntimeWithTerrain
   , createFullGraphicsRuntimeWithCtx
+  , createFullGraphicsRuntimeWithCtxTerrain
   , uploadFullGfxFrameInputs
   , readFullGfxFrameResult
   , renderFullGfxFrame
@@ -13,12 +18,16 @@ module Ubx.Render.Vk.FullGfxRuntime
   , readbackFullGfxPng
   , readFullGfxValidationCounters
   , resetFullGfxTemporalHistory
+  , uploadFullGfxParticles
+  , uploadFullGfxRibbonVerts
   , destroyFullGraphicsRuntime
   )
 where
 
+import Control.Monad (when)
 import Data.ByteString qualified as BS
 import Data.IORef (IORef, newIORef, readIORef, writeIORef)
+import Data.Maybe (fromMaybe)
 import Data.Text (Text)
 import Data.Vector qualified as V
 import Data.Vector.Storable qualified as VS
@@ -26,20 +35,30 @@ import Data.Word (Word32, Word64, Word8)
 import Foreign.Marshal.Array (allocaArray, peekArray, pokeArray)
 import Foreign.Ptr (Ptr, castPtr)
 import Foreign.Storable (Storable)
+import Ubx.Core.Math (Mat4, Vec3, Vec4)
 import Ubx.Render.Capture (encodeRgba8Png)
+import Ubx.Render.MeshAssets (LoadedMeshData)
+import Ubx.Render.Passes.DeferredLight (DeferredDecalGpu, LightDataGpu)
 import Ubx.Render.Passes.ShadowCsm (buildTexelSnappedCsmCascades)
 import Ubx.Render.Types (RendererConfig (..), ValidationCounters)
+import Ubx.Render.UltraOptions (UltraRenderOptions (..))
 import Ubx.Render.UltraShaders (UltraShaderBundle)
 import Ubx.Render.UltraShowcase (ShowcaseFrameInputs (..))
 import Ubx.Render.Vk.Bindless (uploadBindlessFrameData)
 import Ubx.Render.Vk.Context (VkContext (..), createVkContext, readValidationCounters)
 import Ubx.Render.Vk.DeferredSetup (GiCameraUbo (..))
 import Ubx.Render.Vk.FullGfxRecord (recordFullGfxUltraFrame)
-import Ubx.Render.Vk.FullGfxSetup (FullGfxHandles (..), createFullGfxHandles, destroyFullGfxHandles)
+import Ubx.Render.Vk.FullGfxSetup
+  ( FullGfxHandles (..)
+  , createFullGfxHandlesWithTerrain
+  , destroyFullGfxHandles
+  )
 import Ubx.Render.Vk.FullGfxTypes
   ( FullGfxFrameResult (..)
   , FullGfxOutput (..)
   , FullGfxPassTimings (..)
+  , FxVertex
+  , GpuParticle
   , emptyPassTimings
   )
 import Ubx.Render.Vk.FullGfxUniforms
@@ -55,8 +74,12 @@ import Ubx.Render.Vk.FullGfxUniforms
   , partitionShowcaseDraws
   )
 import Ubx.Render.Vk.GBufferTargets (readbackImageRaw)
-import Ubx.Render.Vk.ParticlesOverlayPass (resetParticlesBuffer)
-import Ubx.Render.Vk.PostFxSetup (PostFxResources (..), resetPostFxExposure)
+import Ubx.Render.Vk.ParticlesOverlayPass
+  ( resetParticlesBuffer
+  , uploadCustomParticles
+  , uploadRibbonVertices
+  )
+import Ubx.Render.Vk.PostFxSetup (PostFxResources (..), resetPostFxExposure, uploadColorGradeLut32)
 import Ubx.Render.Vk.Resources (GpuBuffer (..))
 import Vulkan.CStruct.Extends (SomeStruct (..))
 import Vulkan.Core10 qualified as Vk
@@ -67,6 +90,40 @@ data FullGraphicsRuntime = FullGraphicsRuntime
   , fgrLutsBaked :: !(IORef Bool)
   , fgrInFlightFence :: !Vk.Fence
   }
+
+data FullGraphicsFrameExtras = FullGraphicsFrameExtras
+  { fgfeCurrBones :: !(Maybe [Mat4])
+  , fgfePrevBones :: !(Maybe [Mat4])
+  , fgfeParticles :: !(Maybe [GpuParticle])
+  , fgfeRibbonVerts :: !(Maybe [FxVertex])
+  , fgfeExtraDecals :: ![DeferredDecalGpu]
+  , fgfeExtraLights :: ![LightDataGpu]
+  , fgfeExtraHudLines :: ![Text]
+  , fgfeExtraWireSegments :: ![(Vec3, Vec3, Vec4)]
+  }
+  deriving stock (Eq, Show)
+
+emptyFullGraphicsFrameExtras :: FullGraphicsFrameExtras
+emptyFullGraphicsFrameExtras =
+  FullGraphicsFrameExtras Nothing Nothing Nothing Nothing [] [] [] []
+
+applyFullGfxFrameExtras ::
+  FullGraphicsRuntime ->
+  FullGraphicsFrameExtras ->
+  ShowcaseFrameInputs ->
+  IO ShowcaseFrameInputs
+applyFullGfxFrameExtras rt ex fi = do
+  mapM_ (uploadFullGfxParticles rt) ex.fgfeParticles
+  mapM_ (uploadFullGfxRibbonVerts rt) ex.fgfeRibbonVerts
+  pure
+    fi
+      { sfiCurrBones = fromMaybe fi.sfiCurrBones ex.fgfeCurrBones
+      , sfiPrevBones = fromMaybe fi.sfiPrevBones ex.fgfePrevBones
+      , sfiDecals = fi.sfiDecals <> ex.fgfeExtraDecals
+      , sfiLights = fi.sfiLights <> ex.fgfeExtraLights
+      , sfiHudLines = if null ex.fgfeExtraHudLines then fi.sfiHudLines else ex.fgfeExtraHudLines
+      , sfiWireSegments = fi.sfiWireSegments <> ex.fgfeExtraWireSegments
+      }
 
 writeList :: Storable a => VkContext -> GpuBuffer -> [a] -> IO ()
 writeList _ _ [] = pure ()
@@ -81,13 +138,23 @@ createFullGraphicsRuntime ::
   Float ->
   UltraShaderBundle ->
   IO (Either Text FullGraphicsRuntime)
-createFullGraphicsRuntime cfg projectRoot renderScale sh = do
+createFullGraphicsRuntime cfg projectRoot renderScale sh =
+  createFullGraphicsRuntimeWithTerrain cfg projectRoot renderScale sh Nothing
+
+createFullGraphicsRuntimeWithTerrain ::
+  RendererConfig ->
+  FilePath ->
+  Float ->
+  UltraShaderBundle ->
+  Maybe LoadedMeshData ->
+  IO (Either Text FullGraphicsRuntime)
+createFullGraphicsRuntimeWithTerrain cfg projectRoot renderScale sh mTerrain = do
   eCtx <- createVkContext cfg [] False
   case eCtx of
     Left err -> pure (Left err)
     Right ctx ->
       Right
-        <$> createFullGraphicsRuntimeWithCtx
+        <$> createFullGraphicsRuntimeWithCtxTerrain
           ctx
           True
           projectRoot
@@ -96,6 +163,7 @@ createFullGraphicsRuntime cfg projectRoot renderScale sh = do
           renderScale
           Vk.FORMAT_B8G8R8A8_UNORM
           sh
+          mTerrain
 
 createFullGraphicsRuntimeWithCtx ::
   VkContext ->
@@ -107,8 +175,22 @@ createFullGraphicsRuntimeWithCtx ::
   Vk.Format ->
   UltraShaderBundle ->
   IO FullGraphicsRuntime
-createFullGraphicsRuntimeWithCtx ctx ownsCtx projectRoot w h scale fmt sh = do
-  handles <- createFullGfxHandles ctx ownsCtx projectRoot w h scale fmt sh
+createFullGraphicsRuntimeWithCtx ctx ownsCtx projectRoot w h scale fmt sh =
+  createFullGraphicsRuntimeWithCtxTerrain ctx ownsCtx projectRoot w h scale fmt sh Nothing
+
+createFullGraphicsRuntimeWithCtxTerrain ::
+  VkContext ->
+  Bool ->
+  FilePath ->
+  Word32 ->
+  Word32 ->
+  Float ->
+  Vk.Format ->
+  UltraShaderBundle ->
+  Maybe LoadedMeshData ->
+  IO FullGraphicsRuntime
+createFullGraphicsRuntimeWithCtxTerrain ctx ownsCtx projectRoot w h scale fmt sh mTerrain = do
+  handles <- createFullGfxHandlesWithTerrain ctx ownsCtx projectRoot w h scale fmt sh mTerrain
   bakedRef <- newIORef False
   fence <- Vk.createFence ctx.vcDevice zero Nothing
   pure (FullGraphicsRuntime handles bakedRef fence)
@@ -117,7 +199,12 @@ uploadFullGfxFrameInputs :: FullGraphicsRuntime -> ShowcaseFrameInputs -> IO Boo
 uploadFullGfxFrameInputs rt fi = do
   let h = rt.fgrHandles
       ctx = h.fghCtx
-      csm = buildTexelSnappedCsmCascades fi.sfiSunDir fi.sfiCamWorldPos 0.2 140.0 0.72 1024
+  curLut <- readIORef h.fghPostFx.pfrActiveLutPreset
+  let wantLut = fi.sfiOptions.uroLutPreset
+  when (curLut /= wantLut) $ do
+    uploadColorGradeLut32 ctx h.fghPostFx.pfrGradeLut3d wantLut
+    writeIORef h.fghPostFx.pfrActiveLutPreset wantLut
+  let csm = buildTexelSnappedCsmCascades fi.sfiSunDir fi.sfiCamWorldPos 0.2 140.0 0.72 1024
       (stdDraws, otherDraws) = partitionShowcaseDraws fi.sfiDraws
       orderedDraws = stdDraws <> otherDraws
       insts = buildInstanceDataList h.fghMeshes orderedDraws
@@ -235,6 +322,12 @@ resetFullGfxTemporalHistory rt = do
   writeIORef pfx.pfrPingPong False
   resetPostFxExposure ctx pfx
   resetParticlesBuffer ctx h.fghParticlesOverlay
+
+uploadFullGfxParticles :: FullGraphicsRuntime -> [GpuParticle] -> IO ()
+uploadFullGfxParticles rt = uploadCustomParticles rt.fgrHandles.fghCtx rt.fgrHandles.fghParticlesOverlay
+
+uploadFullGfxRibbonVerts :: FullGraphicsRuntime -> [FxVertex] -> IO ()
+uploadFullGfxRibbonVerts rt = uploadRibbonVertices rt.fgrHandles.fghCtx rt.fgrHandles.fghParticlesOverlay
 
 destroyFullGraphicsRuntime :: FullGraphicsRuntime -> IO ()
 destroyFullGraphicsRuntime rt = do

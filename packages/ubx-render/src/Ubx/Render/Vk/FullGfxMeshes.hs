@@ -2,6 +2,7 @@
 -- (`32B StaticVertex` compatible, graceful procedural fallbacks when glTF files are absent).
 module Ubx.Render.Vk.FullGfxMeshes
   ( uploadShowcaseMeshes
+  , uploadShowcaseMeshesWithTerrain
   , buildProceduralTextures
   )
 where
@@ -10,6 +11,7 @@ import Data.ByteString (ByteString)
 import Data.ByteString qualified as BS
 import Data.Map.Strict (Map)
 import Data.Map.Strict qualified as Map
+import Data.Maybe (fromMaybe)
 import Data.Vector qualified as V
 import Data.Word (Word32, Word8)
 import System.Directory (doesFileExist)
@@ -193,19 +195,25 @@ proceduralMechaFallback =
         go (b + fromIntegral (length m.lmdVertices)) ms (vs <> m.lmdVertices) (is <> map (+ b) m.lmdIndices)
    in go 0 parts [] []
 
--- | Uploads all 8 showcase meshes into `GeometryArena` and returns their slice map.
-uploadShowcaseMeshes ::
-  VkContext -> FilePath -> GeometryArena -> IO (Map ShowcaseMeshKind MeshArenaSlice)
-uploadShowcaseMeshes ctx projectRoot arena = do
+-- | Uploads all 8 showcase meshes into `GeometryArena`, optionally replacing `SmTerrainGrid`
+-- with a mesh built from a real `.hfield` asset.
+uploadShowcaseMeshesWithTerrain ::
+  VkContext ->
+  FilePath ->
+  Maybe LoadedMeshData ->
+  GeometryArena ->
+  IO (Map ShowcaseMeshKind MeshArenaSlice)
+uploadShowcaseMeshesWithTerrain ctx projectRoot mTerrain arena = do
   let roots = [projectRoot, projectRoot </> "ubuntunux-engine-hs"]
   cube <- loadGltfFromRoots roots "assets/meshes/engine/unit_cube.gltf" proceduralUnitCube
   tyr <-
     loadGltfFromRoots roots "assets/meshes/dino_lancer_v/tyranno_lancer.gltf" proceduralMechaFallback
   bar <-
     loadGltfFromRoots roots "assets/meshes/dino_lancer_v/kaiju_bargas.gltf" proceduralMechaFallback
-  let pairs =
+  let terrain = fromMaybe proceduralTerrainGrid mTerrain
+      pairs =
         [ (SmUnitCube, cube)
-        , (SmTerrainGrid, proceduralTerrainGrid)
+        , (SmTerrainGrid, terrain)
         , (SmOceanPlane, proceduralOceanPlane)
         , (SmWaterfallRibbon, proceduralWaterfallRibbon)
         , (SmTyranno, tyr)
@@ -215,6 +223,11 @@ uploadShowcaseMeshes ctx projectRoot arena = do
         ]
   slices <- mapM (\(k, m) -> (k,) <$> appendMeshToArena ctx arena m) pairs
   pure (Map.fromList slices)
+
+-- | Uploads all 8 showcase meshes into `GeometryArena` and returns their slice map.
+uploadShowcaseMeshes ::
+  VkContext -> FilePath -> GeometryArena -> IO (Map ShowcaseMeshKind MeshArenaSlice)
+uploadShowcaseMeshes ctx projectRoot = uploadShowcaseMeshesWithTerrain ctx projectRoot Nothing
 
 -- | Generates 3 crisp 64x64 procedural RGBA8 bindless textures:
 -- 0: architectural stone grid, 1: brushed metallic panel, 2: stylized foliage leaf card.

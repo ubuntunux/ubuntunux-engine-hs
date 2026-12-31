@@ -11,9 +11,12 @@ where
 
 import Control.Monad (forM_, when)
 import Data.Bits ((.|.))
+import Data.IORef (readIORef, writeIORef)
 import Data.Map.Strict qualified as Map
+import Data.Maybe (fromMaybe)
 import Data.Text (Text)
 import Data.Text qualified as T
+import Data.Text.Read qualified as TR
 import Data.Vector qualified as V
 import Data.Vector.Storable qualified as VS
 import Data.Vector.Storable.Mutable qualified as VSM
@@ -77,7 +80,34 @@ rasterHudRgba atlas linesTxt = do
                 VSM.write buf (o + 2) (mixC oldB 212)
                 VSM.write buf (o + 3) 245
             go (curX + g.gbAdvance) cs
-  mapM_ (\(li, t) -> drawLine (8 + li * 22) t) (zip [0 :: Int ..] (take 4 linesTxt))
+  let renderRow (li, rawLine) = case T.stripPrefix "HPBAR:" rawLine of
+        Nothing -> drawLine (8 + li * 22) rawLine
+        Just rest -> do
+          let (pctTxt, labelPart) = T.breakOn ":" rest
+              labelTxt = fromMaybe labelPart (T.stripPrefix ":" labelPart)
+              pct = case TR.decimal pctTxt of
+                Right (n :: Int, _) -> max 0 (min 100 n)
+                Left _ -> 0
+              barX0 = 12
+              barX1 = 498
+              barY0 = 92
+              barY1 = 104
+              fillX = barX0 + ((barX1 - barX0) * pct) `div` 100
+          forM_ [barY0 .. barY1] $ \py ->
+            forM_ [barX0 .. barX1] $ \px -> do
+              let o = (py * w + px) * 4
+                  border = py == barY0 || py == barY1 || px == barX0 || px == barX1
+                  filled = px < fillX
+                  (r, g, b)
+                    | border = (212, 176, 82)
+                    | filled = (216, 52, 48)
+                    | otherwise = (40, 22, 26)
+              VSM.write buf o r
+              VSM.write buf (o + 1) g
+              VSM.write buf (o + 2) b
+              VSM.write buf (o + 3) 245
+          drawLine 70 labelTxt
+  mapM_ renderRow (zip [0 :: Int ..] (take 4 linesTxt))
   VS.unsafeFreeze buf
 
 recordNative1xOverlay ::
@@ -96,58 +126,61 @@ recordNative1xOverlay ctx cmd res ldrFinal vp wires hudLines opts = do
       dh = res.porDispH
       wireVerts = take maxWireVerts (concatMap (\(a, b, c) -> [DebugWireVertex a c, DebugWireVertex b c]) wires)
   when (opts.uroShowHud && not (null hudLines)) $ do
-    rgba <- rasterHudRgba res.porFontAtlas hudLines
-    let byteLen = VS.length rgba
-    sPtr <- Vk.mapMemory dev res.porHudStaging.gbMemory 0 (fromIntegral byteLen) zero
-    VS.unsafeWith rgba $ \src -> copyBytes (castPtr sPtr) src byteLen
-    Vk.unmapMemory dev res.porHudStaging.gbMemory
-    cmdImageBarrier2Ex
-      cmd
-      res.porHudImg.giImage
-      Vk.IMAGE_ASPECT_COLOR_BIT
-      0
-      1
-      0
-      1
-      Vk.QUEUE_FAMILY_IGNORED
-      Vk.QUEUE_FAMILY_IGNORED
-      Vk.IMAGE_LAYOUT_UNDEFINED
-      Vk.IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL
-      Vk13.PIPELINE_STAGE_2_TOP_OF_PIPE_BIT
-      zero
-      Vk13.PIPELINE_STAGE_2_TRANSFER_BIT
-      Vk13.ACCESS_2_TRANSFER_WRITE_BIT
-    Vk.cmdCopyBufferToImage
-      cmd
-      res.porHudStaging.gbBuffer
-      res.porHudImg.giImage
-      Vk.IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL
-      ( V.singleton
-          ( Vk.BufferImageCopy
-              0
-              0
-              0
-              (Vk.ImageSubresourceLayers Vk.IMAGE_ASPECT_COLOR_BIT 0 0 1)
-              (Vk.Offset3D 0 0 0)
-              (Vk.Extent3D hudW hudH 1)
-          )
-      )
-    cmdImageBarrier2Ex
-      cmd
-      res.porHudImg.giImage
-      Vk.IMAGE_ASPECT_COLOR_BIT
-      0
-      1
-      0
-      1
-      Vk.QUEUE_FAMILY_IGNORED
-      Vk.QUEUE_FAMILY_IGNORED
-      Vk.IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL
-      Vk.IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL
-      Vk13.PIPELINE_STAGE_2_TRANSFER_BIT
-      Vk13.ACCESS_2_TRANSFER_WRITE_BIT
-      Vk13.PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT
-      Vk13.ACCESS_2_SHADER_READ_BIT
+    prevLines <- readIORef res.porLastHudLines
+    when (prevLines /= hudLines) $ do
+      writeIORef res.porLastHudLines hudLines
+      rgba <- rasterHudRgba res.porFontAtlas hudLines
+      let byteLen = VS.length rgba
+      sPtr <- Vk.mapMemory dev res.porHudStaging.gbMemory 0 (fromIntegral byteLen) zero
+      VS.unsafeWith rgba $ \src -> copyBytes (castPtr sPtr) src byteLen
+      Vk.unmapMemory dev res.porHudStaging.gbMemory
+      cmdImageBarrier2Ex
+        cmd
+        res.porHudImg.giImage
+        Vk.IMAGE_ASPECT_COLOR_BIT
+        0
+        1
+        0
+        1
+        Vk.QUEUE_FAMILY_IGNORED
+        Vk.QUEUE_FAMILY_IGNORED
+        Vk.IMAGE_LAYOUT_UNDEFINED
+        Vk.IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL
+        Vk13.PIPELINE_STAGE_2_TOP_OF_PIPE_BIT
+        zero
+        Vk13.PIPELINE_STAGE_2_TRANSFER_BIT
+        Vk13.ACCESS_2_TRANSFER_WRITE_BIT
+      Vk.cmdCopyBufferToImage
+        cmd
+        res.porHudStaging.gbBuffer
+        res.porHudImg.giImage
+        Vk.IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL
+        ( V.singleton
+            ( Vk.BufferImageCopy
+                0
+                0
+                0
+                (Vk.ImageSubresourceLayers Vk.IMAGE_ASPECT_COLOR_BIT 0 0 1)
+                (Vk.Offset3D 0 0 0)
+                (Vk.Extent3D hudW hudH 1)
+            )
+        )
+      cmdImageBarrier2Ex
+        cmd
+        res.porHudImg.giImage
+        Vk.IMAGE_ASPECT_COLOR_BIT
+        0
+        1
+        0
+        1
+        Vk.QUEUE_FAMILY_IGNORED
+        Vk.QUEUE_FAMILY_IGNORED
+        Vk.IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL
+        Vk.IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL
+        Vk13.PIPELINE_STAGE_2_TRANSFER_BIT
+        Vk13.ACCESS_2_TRANSFER_WRITE_BIT
+        Vk13.PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT
+        Vk13.ACCESS_2_SHADER_READ_BIT
   when (opts.uroShowDebugWire && not (null wireVerts)) $ do
     wPtr <- Vk.mapMemory dev res.porWireVbo.gbMemory 0 res.porWireVbo.gbSize zero
     pokeArray (castPtr wPtr) wireVerts

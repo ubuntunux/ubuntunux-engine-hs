@@ -18,6 +18,7 @@ library
   import: warnings
   hs-source-dirs: src
   exposed-modules:
+    Ubx.Sim.CosmeticFx
     Ubx.Sim.Registry
     Ubx.Sim.Schedule
     Ubx.Sim.World
@@ -42,6 +43,7 @@ test-suite ubx-sim-world-test
   build-depends:
     aeson,
     base,
+    bytestring,
     containers,
     tasty,
     tasty-hunit,

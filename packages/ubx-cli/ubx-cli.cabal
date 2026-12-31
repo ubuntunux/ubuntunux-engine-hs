@@ -25,6 +25,14 @@ executable ubx-cli
     Phase7bCmd
     Phase7cCmd
     Phase7dCmd
+    Phase7eCmd
+    Phase7fCmd
+    Phase8aCmd
+    Phase8bCmd
+    Phase8cCmd
+    Phase9aCmd
+    Phase9bCmd
+    Phase9cCmd
     UltraVerifyCmd
   ghc-options: -threaded -rtsopts "-with-rtsopts=-N --nonmoving-gc -A32m"
   build-depends:

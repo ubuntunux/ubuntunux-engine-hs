@@ -4,11 +4,18 @@ import Data.Bits ((.|.))
 import Data.ByteString qualified as BS
 import Data.Set qualified as Set
 import Data.Vector.Storable qualified as VS
+import Data.Vector.Unboxed qualified as VU
 import Data.Word (Word8)
 import Foreign.Storable (sizeOf)
 import Test.Tasty
 import Test.Tasty.HUnit
-import Ubx.Core.Math (Transform (..), Vec3 (..), Vec4 (..), v3Zero)
+import Ubx.Core.Math (Aabb (..), Transform (..), Vec3 (..), Vec4 (..), v3Zero)
+import Ubx.Core.Schema
+  ( DebugPrimitive (..)
+  , HeightField (..)
+  , Sprite2dDrawCmd (..)
+  , UiDrawCmd (..)
+  )
 import Ubx.Render
 import Ubx.Render.UltraOptions
 import Vulkan.Core10 qualified as Vk
@@ -198,4 +205,111 @@ main =
           fiA @?= fiB
           assertBool "showcase draws populated" (length fiA.sfiDraws >= 16)
           assertBool "showcase lights populated" (length fiA.sfiLights >= 24)
+      , testCase "Phase 7-E upscaler Halton jitter, 8-preset 32^3 LUT, feature compiler, & sharpness" $ do
+          upscalerBackendKind defaultTaauRcasUpscaler @?= NativeTaauRcas
+          upscalerName defaultTaauRcasUpscaler @?= "native_taau_rcas"
+          let j0 = upscalerRecommendedJitter defaultTaauRcasUpscaler 0 429 241
+              j1 = upscalerRecommendedJitter defaultTaauRcasUpscaler 1 429 241
+          assertBool "halton jitter varies across frames" (j0 /= j1)
+          let u1 =
+                upscalerPrepareFrame
+                  (UpscalerFrameInputs 429 241 640 360 j0 0.78 0.72 True)
+                  defaultTaauRcasUpscaler
+          u1.truFramesPrepared @?= 1
+          length allColorGradeLutPresets @?= 8
+          let neut = buildColorGradeLut32Rgba16f LutNeutral
+              warm = buildColorGradeLut32Rgba16f LutWarmCinematic
+          length neut @?= 32 * 32 * 32 * 4
+          assertBool "warm LUT differs from neutral" (neut /= warm)
+          nextLutPreset LutPastel @?= LutNeutral
+          parseLutPreset "warm-cinematic" @?= Just LutWarmCinematic
+          parseLutPreset "unknown_lut" @?= Nothing
+          let fMin =
+                compilePhase7eFeatures
+                  (defaultPostFxChainConfig {pfxTaauRcas = defaultTaauRcasConfig {trcEnabled = False}})
+          fMin @?= [P7eTonemapGrade]
+          let fAll =
+                compilePhase7eFeatures
+                  defaultPostFxChainConfig
+                    { pfxMotionBlur = defaultMotionBlurConfig {mbcEnabled = True}
+                    , pfxBokehDof = defaultBokehDofConfig {bdcEnabled = True}
+                    , pfxBloomRays = defaultBloomGodRaysConfig {bgrBloomEnabled = True}
+                    , pfxOutline = defaultStylizedOutlineConfig {socEnabled = True}
+                    , pfxRetro = defaultRetro16BitConfig {rbcEnabled = True}
+                    , pfxFilm = defaultTokusatsuFilmConfig {tfcEnabled = True}
+                    }
+          length fAll @?= 8
+          let flatImg :: VS.Vector Word8
+              flatImg = VS.replicate (16 * 16 * 4) 128
+              checkerImg :: VS.Vector Word8
+              checkerImg =
+                VS.generate (16 * 16 * 4) $ \i ->
+                  let px = i `div` 4
+                      x = px `mod` 16
+                      y = px `div` 16
+                   in if even (x + y) then 255 else 0
+          meanLaplacianSharpness 16 16 flatImg @?= 0.0
+          assertBool "checkerboard sharpness > 0" (meanLaplacianSharpness 16 16 checkerImg > 0.0)
+      , testCase "Phase 7-F UiOverlay quads, DebugWire vertices, HeightField holes, & region sharpness" $ do
+          let (uVs, uIs) =
+                buildUiOverlayQuads
+                  [UiDrawCmd (10.4, 20.6, 100, 30) (0, 0, 1, 1) (Vec4 1 1 1 1) Nothing 0]
+                  [Sprite2dDrawCmd (5, 5) (16, 16) (0, 0, 1, 1) (Vec4 1 0 0 1) "ui/ic" 1 True]
+          length uVs @?= 8
+          length uIs @?= 12
+          let prims =
+                [ DebugLine (Vec3 0 0 0) (Vec3 1 0 0) (Vec4 1 0 0 1)
+                , DebugAabb (Aabb (Vec3 0 0 0) (Vec3 1 1 1)) (Vec4 0 1 0 1)
+                , DebugSphere (Vec3 0 1 0) 1.0 (Vec4 0 0 1 1)
+                ]
+              wVerts = buildDebugWireVertices prims v3Zero (Just (Aabb (Vec3 0 0 0) (Vec3 1 1 1)))
+          -- line: 2 + aabb: 24 + sphere(16*3*2): 96 + selection aabb: 24 = 146 verts
+          length wVerts @?= 146
+          let hf =
+                HeightField
+                  3
+                  3
+                  1.0
+                  0.0
+                  0.0
+                  (VU.replicate 9 0.0)
+                  (VU.fromList [False, False, False, False, True, False, False, False, False])
+              hfMesh = buildHeightFieldMesh hf
+          length hfMesh.lmdVertices @?= 9
+          length hfMesh.lmdIndices @?= 0
+          let hfSolid = hf {hfHoleMask = VU.replicate 9 False}
+          length (buildHeightFieldMesh hfSolid).lmdIndices @?= 24
+          let checker =
+                VS.generate (16 * 16 * 4) $ \i ->
+                  let px = i `div` 4
+                   in if even ((px `mod` 16) + (px `div` 16)) then 255 else 0
+          assertBool "sub-region sharpness > 0" (regionLaplacianSharpness 16 16 checker 2 2 10 10 > 0.0)
+          regionLaplacianSharpness 16 16 (VS.replicate (16 * 16 * 4) 50) 2 2 10 10 @?= 0.0
+      , testCase "Phase 9-B FxVertex size, GPU particle seed conversion & ribbon trail tessellation" $ do
+          sizeOf (undefined :: FxVertex) @?= 48
+          let seeds =
+                [ ParticleSeedInput
+                    (Vec3 2 3 8)
+                    (Vec3 0 1 0)
+                    1.0
+                    0.3
+                    0.1
+                    0.5
+                    (Vec4 1 0.8 0.2 1)
+                    (Vec4 1 0.2 0 0)
+                ]
+              gpuParts = buildInitialGpuParticles seeds (Vec3 1 1 2)
+          length gpuParts @?= 1
+          let trails =
+                [ RibbonTrailInput
+                    "blade"
+                    [ RibbonSampleInput (Vec3 0 0 4) (Vec3 0 1 4) 0.0 0.5 (Vec4 0.2 0.9 1 1)
+                    , RibbonSampleInput (Vec3 1 0 4) (Vec3 1 1 4) 0.1 0.5 (Vec4 0.2 0.9 1 1)
+                    , RibbonSampleInput (Vec3 2 0 4) (Vec3 2 1 4) 0.2 0.5 (Vec4 0.2 0.9 1 1)
+                    ]
+                ]
+              rVerts = buildRibbonTrailVertices trails v3Zero
+          length rVerts @?= 12
+          length phase9bRenderGraphPasses @?= 3
+          fst (particlesFxFlipbookFrame 0.0 defaultParticlesFxConfig) @?= 0
       ]

@@ -9,6 +9,11 @@ flag system-vorbis
   default: True
   manual: True
 
+flag native-devices
+  description: Enable SDL2 audio output & gamepad controller backends
+  default: True
+  manual: True
+
 common warnings
   default-language: GHC2021
   default-extensions:
@@ -25,12 +30,20 @@ library
   exposed-modules:
     Ubx.Runtime
     Ubx.Runtime.Audio
+    Ubx.Runtime.AudioDevice
+    Ubx.Runtime.ConsoleOverlay
     Ubx.Runtime.FourLane
+    Ubx.Runtime.InputDevices
     Ubx.Runtime.LayerVfs
     Ubx.Runtime.LiveLink
     Ubx.Runtime.Lz4
     Ubx.Runtime.NetRollback
+    Ubx.Runtime.Persistence
+    Ubx.Runtime.PipelinedRunner
     Ubx.Runtime.RenderRing
+    Ubx.Runtime.Runner
+    Ubx.Runtime.RunnerTypes
+    Ubx.Runtime.SceneLoader
     Ubx.Runtime.SecurityCache
     Ubx.Runtime.Shutdown
     Ubx.Runtime.StudioServer
@@ -56,12 +69,17 @@ library
     time >= 1.11,
     tls >= 2.0,
     ubx-core-ids,
+    ubx-core-math,
     ubx-core-schema,
+    ubx-sim-world,
     vector >= 0.13
   if flag(system-vorbis)
     c-sources: cbits/ubx_vorbis_shim.c
     cpp-options: -DUBX_SYSTEM_VORBIS
     pkgconfig-depends: vorbisfile
+  if flag(native-devices)
+    cpp-options: -DUBX_NATIVE_DEVICES
+    build-depends: sdl2 >= 2.5.4
   if !os(windows)
     build-depends: unix >= 2.7
 
@@ -70,9 +88,11 @@ test-suite ubx-runtime-test
   type: exitcode-stdio-1.0
   hs-source-dirs: test
   main-is: Main.hs
+  ghc-options: -threaded
   build-depends:
     base >= 4.18 && < 5,
     bytestring >= 0.11,
+    containers >= 0.6,
     directory >= 1.3,
     filepath >= 1.4,
     tasty >= 1.4,
@@ -81,5 +101,8 @@ test-suite ubx-runtime-test
     time >= 1.11,
     tls >= 2.0,
     ubx-core-ids,
+    ubx-core-math,
+    ubx-core-schema,
     ubx-runtime,
+    ubx-sim-world,
     vector >= 0.13

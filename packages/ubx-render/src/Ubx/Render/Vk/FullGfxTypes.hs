@@ -10,6 +10,7 @@ module Ubx.Render.Vk.FullGfxTypes
   , UltraLightingUbo (..)
   , FroxelUltraUbo (..)
   , GpuParticle (..)
+  , FxVertex (..)
   , DebugWireVertex (..)
   , Sprite2dVertex (..)
   , FullGfxOutput (..)
@@ -273,6 +274,27 @@ instance Storable GpuParticle where
     pokeByteOff p 32 g.gpColorStart
     pokeByteOff p 48 g.gpColorEnd
     pokeByteOff p 64 g.gpSizeFlags
+
+-- | 48-byte FX vertex matching `glsl/fx/particle_sim.comp` & `slang/passes/fx_translucent.slang`.
+data FxVertex = FxVertex
+  { fxvPosPad :: !Vec4
+  , fxvUvMode :: !Vec4
+  , fxvColor :: !Vec4
+  }
+  deriving stock (Eq, Show)
+
+instance Storable FxVertex where
+  sizeOf _ = 48
+  alignment _ = 4
+  peek p =
+    FxVertex
+      <$> peekByteOff p 0
+      <*> peekByteOff p 16
+      <*> peekByteOff p 32
+  poke p v = do
+    pokeByteOff p 0 v.fxvPosPad
+    pokeByteOff p 16 v.fxvUvMode
+    pokeByteOff p 32 v.fxvColor
 
 -- | 28-byte vertex matching `slang/passes/debug_wire.slang`.
 data DebugWireVertex = DebugWireVertex

@@ -9,16 +9,17 @@ where
 import Data.Aeson (ToJSON (..), eitherDecodeStrict', object, (.=))
 import Data.ByteString (ByteString)
 import Data.ByteString qualified as BS
+import Data.Maybe (isJust)
 import Data.Text (Text)
 import Data.Text qualified as T
 import GHC.Generics (Generic)
 import System.Directory (doesFileExist)
-import System.FilePath (replaceExtension, (</>))
+import System.FilePath ((</>))
 import Ubx.Core.Schema (ShaderReflectArtifact (..), ShaderReflectData (..), validateShaderArtifact)
 import Ubx.Render.Phase7bShaders (Phase7bCoreBinaries, loadPhase7bShaderSuite)
 import Ubx.Render.Phase7cShaders (Phase7cCoreBinaries, loadPhase7cShaderSuite)
 import Ubx.Render.Phase7dShaders (Phase7dCoreBinaries, loadPhase7dShaderSuite)
-import Ubx.Render.Shaders (loadOrCookShaderSource)
+import Ubx.Render.Shaders (loadOrCookShaderSource, resolveShaderReflectPath)
 import Ubx.Render.Types (ShaderBinaryPair (..))
 
 data UltraShaderReport = UltraShaderReport
@@ -70,20 +71,9 @@ data UltraShaderBundle = UltraShaderBundle
   , usbDebugWire :: !ShaderBinaryPair
   , usbPresentSrgb :: !ShaderBinaryPair
   , usbAovInspector :: !ByteString
+  , usbShaderSource :: !Text
+  , usbSpirvDir :: !(Maybe FilePath)
   }
-
-resolveReflect :: Maybe FilePath -> FilePath -> FilePath -> IO (Maybe FilePath)
-resolveReflect mSpirvDir root spvName =
-  go
-    ( maybe [] (\d -> [d </> refName]) mSpirvDir
-        <> [root </> "tmp" </> "latest" </> "cooked_shaders" </> refName]
-    )
- where
-  refName = replaceExtension spvName ".reflect.json"
-  go [] = pure Nothing
-  go (p : ps) = do
-    ok <- doesFileExist p
-    if ok then pure (Just p) else go ps
 
 loadOne ::
   Maybe FilePath ->
@@ -99,7 +89,7 @@ loadOne mSpirvDir root relSrc stage mEp mInc spvName = do
   case eSpv of
     Left err -> pure (Left err)
     Right spv -> do
-      mRef <- resolveReflect mSpirvDir root spvName
+      mRef <- resolveShaderReflectPath mSpirvDir root spvName
       case mRef of
         Nothing -> pure (Left ("missing reflection sidecar for " <> T.pack spvName))
         Just refPath -> do
@@ -148,6 +138,9 @@ loadUltraShaderBundle ::
   FilePath ->
   IO (Either Text (UltraShaderReport, UltraShaderBundle))
 loadUltraShaderBundle mSpirv root = do
+  hasBundled <-
+    doesFileExist (root </> "shaders" </> "spirv" </> "full_gfx" </> "deferred_lighting_ultra.comp.spv")
+  let shaderSrc = if isJust mSpirv || hasBundled then "precompiled_spirv" else "precompiled_spirv_cache"
   e7b <- loadPhase7bShaderSuite mSpirv root
   e7c <- loadPhase7cShaderSuite mSpirv root
   e7d <- loadPhase7dShaderSuite mSpirv root
@@ -286,4 +279,6 @@ loadUltraShaderBundle mSpirv root = do
             dwP
             prP
             aov
+            shaderSrc
+            mSpirv
     Right (UltraShaderReport 37 maxPc [], bundle)

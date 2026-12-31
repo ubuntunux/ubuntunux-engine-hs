@@ -19,25 +19,53 @@ library
   hs-source-dirs: src
   exposed-modules:
     Ubx.Sim.Kits
+    Ubx.Sim.Kits.ActionTimeline
     Ubx.Sim.Kits.AgentAi
+    Ubx.Sim.Kits.AgentAi.Dna
+    Ubx.Sim.Kits.AgentAi.Mind
+    Ubx.Sim.Kits.AgentAi.SelfMonitor
+    Ubx.Sim.Kits.AgentAi.Synapse
+    Ubx.Sim.Kits.AgentAi.Utility
+    Ubx.Sim.Kits.AgentAi.Volition
+    Ubx.Sim.Kits.Anim
+    Ubx.Sim.Kits.Anim.Blend
+    Ubx.Sim.Kits.Anim.Clip
+    Ubx.Sim.Kits.Anim.Ik
+    Ubx.Sim.Kits.Anim.LayerMask
+    Ubx.Sim.Kits.Anim.Notify
+    Ubx.Sim.Kits.Anim.RootMotion
+    Ubx.Sim.Kits.Anim.Skeleton
+    Ubx.Sim.Kits.CameraRig
+    Ubx.Sim.Kits.HitQuery
+    Ubx.Sim.Kits.InputBuffer
+    Ubx.Sim.Kits.L10n
     Ubx.Sim.Kits.Motor
+    Ubx.Sim.Kits.MotorKinematic
+    Ubx.Sim.Kits.NavAgent
     Ubx.Sim.Kits.Navigation
     Ubx.Sim.Kits.Physics
     Ubx.Sim.Kits.PlaytestEval
+    Ubx.Sim.Kits.Ragdoll
     Ubx.Sim.Kits.ReplayDebug
     Ubx.Sim.Kits.ScenarioCoop
     Ubx.Sim.Kits.Spatial
+    Ubx.Sim.Kits.SpatialBvh
+    Ubx.Sim.Kits.SpawnDirector
+    Ubx.Sim.Kits.StatModifier
+    Ubx.Sim.Kits.TacticalAi
     Ubx.Sim.Kits.UiCore
   build-depends:
     aeson >= 2.1,
     base >= 4.18 && < 5,
+    bytestring >= 0.11,
     containers >= 0.6,
     deepseq >= 1.4,
     text >= 2.0,
     ubx-core-ids,
     ubx-core-math,
     ubx-core-schema,
-    ubx-sim-world
+    ubx-sim-world,
+    vector >= 0.13
 
 test-suite ubx-sim-kits-test
   import: warnings
@@ -46,6 +74,7 @@ test-suite ubx-sim-kits-test
   main-is: Main.hs
   build-depends:
     base >= 4.18 && < 5,
+    bytestring >= 0.11,
     containers >= 0.6,
     tasty >= 1.4,
     tasty-hunit >= 0.10,
@@ -54,4 +83,5 @@ test-suite ubx-sim-kits-test
     ubx-core-math,
     ubx-core-schema,
     ubx-sim-kits,
-    ubx-sim-world
+    ubx-sim-world,
+    vector >= 0.13

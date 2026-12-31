@@ -10,12 +10,15 @@ module Ubx.Render.Vk.ParticlesOverlayPass
   , recordNative1xOverlay
   , recordPresentSrgb
   , resetParticlesBuffer
+  , uploadCustomParticles
+  , uploadRibbonVertices
   , destroyParticlesOverlayResources
   )
 where
 
 import Control.Monad (when)
 import Data.Bits ((.|.))
+import Data.IORef (newIORef, readIORef, writeIORef)
 import Data.Maybe (fromMaybe)
 import Data.Text.Encoding qualified as TE
 import Data.Vector qualified as V
@@ -37,14 +40,21 @@ import Ubx.Render.Vk.ComputeStage
   , writeCsSsbo
   )
 import Ubx.Render.Vk.Context (VkContext (..))
-import Ubx.Render.Vk.FullGfxTypes (DebugWireVertex (..), GpuParticle (..), Sprite2dVertex (..))
+import Ubx.Render.Vk.FullGfxTypes
+  ( DebugWireVertex (..)
+  , FxVertex (..)
+  , GpuParticle (..)
+  , Sprite2dVertex (..)
+  )
 import Ubx.Render.Vk.OverlayHudPass (recordNative1xOverlay, recordPresentSrgb)
 import Ubx.Render.Vk.ParticlesOverlayTypes
   ( ParticlesOverlayResources (..)
+  , defaultSeedParticles
   , fw
   , hudH
   , hudW
   , maxParticles
+  , maxRibbonVerts
   , maxWireVerts
   )
 import Ubx.Render.Vk.Resources
@@ -60,32 +70,6 @@ import Vulkan.CStruct.Extends (SomeStruct (..), pattern (:&), pattern (::&))
 import Vulkan.Core10 qualified as Vk
 import Vulkan.Core13 qualified as Vk13
 import Vulkan.Zero (zero)
-
-seedParticles :: [GpuParticle]
-seedParticles =
-  [ let ring = fromIntegral i * 0.245 :: Float
-        r = 1.2 + fromIntegral (i `mod` 5) * 0.55
-        warm = even i
-        c0 = if warm then Vec4 1.8 0.82 0.22 0.95 else Vec4 0.35 1.15 1.9 0.90
-        c1 = if warm then Vec4 0.9 0.18 0.05 0.0 else Vec4 0.12 0.45 1.2 0.0
-     in GpuParticle
-          ( Vec4
-              (cos ring * r)
-              (0.35 + fromIntegral (i `mod` 4) * 0.4)
-              (sin ring * r)
-              (1.6 + fromIntegral (i `mod` 7) * 0.35)
-          )
-          ( Vec4
-              (cos ring * 0.25)
-              (1.2 + fromIntegral (i `mod` 4) * 0.4)
-              (sin ring * 0.25)
-              (fromIntegral (i `mod` 16) * 0.11)
-          )
-          c0
-          c1
-          (Vec4 0.24 0.06 (-0.35) 1.0)
-  | i <- [0 .. maxParticles - 1]
-  ]
 
 mkGfxPipe ::
   Vk.Device ->
@@ -218,9 +202,10 @@ createParticlesOverlayResources ctx dispW dispH presentFmt ldrFinalView sh = do
       Nothing
   let partBytes = fromIntegral (maxParticles * sizeOf (undefined :: GpuParticle))
       partVboBytes = fromIntegral (maxParticles * 6 * 48)
+      ribVboBytes = fromIntegral (maxRibbonVerts * sizeOf (undefined :: FxVertex))
   pSsbo <- createBuffer ctx partBytes Vk.BUFFER_USAGE_STORAGE_BUFFER_BIT hv
   pPtr <- Vk.mapMemory dev pSsbo.gbMemory 0 partBytes zero
-  pokeArray (castPtr pPtr) seedParticles
+  pokeArray (castPtr pPtr) defaultSeedParticles
   Vk.unmapMemory dev pSsbo.gbMemory
   pVbo <-
     createBuffer
@@ -228,6 +213,9 @@ createParticlesOverlayResources ctx dispW dispH presentFmt ldrFinalView sh = do
       partVboBytes
       (Vk.BUFFER_USAGE_STORAGE_BUFFER_BIT .|. Vk.BUFFER_USAGE_VERTEX_BUFFER_BIT)
       Vk.MEMORY_PROPERTY_DEVICE_LOCAL_BIT
+  rVbo <- createBuffer ctx ribVboBytes Vk.BUFFER_USAGE_VERTEX_BUFFER_BIT hv
+  rCountRef <- newIORef 0
+  hudLinesRef <- newIORef []
   pSim <-
     createComputeStage
       dev
@@ -400,7 +388,9 @@ createParticlesOverlayResources ctx dispW dispH presentFmt ldrFinalView sh = do
       , "활성 옵션 구름 바다 커스틱스 안개 그림자 반사 블룸 광선 보케 모션블러"
       , "최상위 높음 중간 낮음 사용자 지정 필름 클린 외곽선 레트로 일시정지"
       , "시각화 대상 깊이 노멀 알베도 머티리얼 속도 아틀라스 최종 프레임"
-      , "이동 모드 ~"
+      , "초합체! 미니어처 도시 · 씬 로더 전황 지도 바르가스"
+      , "이동 모드 ~ 파티클 무기 리본 궤적 검증 오디오 비정점 & 샌드박스명중체력동기화타이란노티"
+      , "다이노랜서티라노바르가스보스체력전황지도콘솔저장로드컷신발진도시방어초합체결정타카이저복선시청률결과차회예고완결필름클린자동스킵구역활성명중동기화기체출력피해모드오프닝셀빠른전투대기명령종료없음플래시"
       ]
   pure $
     ParticlesOverlayResources
@@ -408,6 +398,8 @@ createParticlesOverlayResources ctx dispW dispH presentFmt ldrFinalView sh = do
       (fromIntegral maxParticles)
       pSsbo
       pVbo
+      rVbo
+      rCountRef
       pSim
       fxPl
       fxPipe
@@ -423,6 +415,7 @@ createParticlesOverlayResources ctx dispW dispH presentFmt ldrFinalView sh = do
       hudPl
       hudPipe
       atlas
+      hudLinesRef
       presDsl
       presSet
       presPl
@@ -515,15 +508,38 @@ recordParticlesComputeAndDraw cmd res hdrView depthView iw ih vp right up dt tim
     with vp $ \ptr -> Vk.cmdPushConstants cmd res.porFxPipeLayout Vk.SHADER_STAGE_VERTEX_BIT 0 64 (castPtr ptr)
     Vk.cmdBindVertexBuffers cmd 0 (V.singleton res.porParticleVbo.gbBuffer) (V.singleton 0)
     Vk.cmdDraw cmd (res.porParticleCount * 6) 1 0 0
+    ribCount <- readIORef res.porRibbonVertCount
+    when (ribCount > 0) $ do
+      Vk.cmdBindVertexBuffers cmd 0 (V.singleton res.porRibbonVbo.gbBuffer) (V.singleton 0)
+      Vk.cmdDraw cmd ribCount 1 0 0
     Vk13.cmdEndRendering cmd
 
 resetParticlesBuffer :: VkContext -> ParticlesOverlayResources -> IO ()
 resetParticlesBuffer ctx res = do
+  uploadCustomParticles ctx res defaultSeedParticles
+  writeIORef res.porRibbonVertCount 0
+  writeIORef res.porLastHudLines []
+
+uploadCustomParticles :: VkContext -> ParticlesOverlayResources -> [GpuParticle] -> IO ()
+uploadCustomParticles ctx res custom = do
   let dev = ctx.vcDevice
+      dead = GpuParticle (Vec4 0 0 0 0.01) (Vec4 0 0 0 0) (Vec4 0 0 0 0) (Vec4 0 0 0 0) (Vec4 0 0 0 0)
+      padded = take maxParticles (custom <> repeat dead)
       partBytes = fromIntegral (maxParticles * sizeOf (undefined :: GpuParticle))
   pPtr <- Vk.mapMemory dev res.porParticleSsbo.gbMemory 0 partBytes zero
-  pokeArray (castPtr pPtr) seedParticles
+  pokeArray (castPtr pPtr) padded
   Vk.unmapMemory dev res.porParticleSsbo.gbMemory
+
+uploadRibbonVertices :: VkContext -> ParticlesOverlayResources -> [FxVertex] -> IO ()
+uploadRibbonVertices ctx res verts = do
+  let capped = take maxRibbonVerts verts
+      n = length capped
+  when (n > 0) $ do
+    let bytes = fromIntegral (n * sizeOf (undefined :: FxVertex))
+    ptr <- Vk.mapMemory ctx.vcDevice res.porRibbonVbo.gbMemory 0 bytes zero
+    pokeArray (castPtr ptr) capped
+    Vk.unmapMemory ctx.vcDevice res.porRibbonVbo.gbMemory
+  writeIORef res.porRibbonVertCount (fromIntegral n)
 
 destroyParticlesOverlayResources :: VkContext -> ParticlesOverlayResources -> IO ()
 destroyParticlesOverlayResources ctx res = do
@@ -542,5 +558,11 @@ destroyParticlesOverlayResources ctx res = do
   Vk.destroyDescriptorPool dev res.porPool Nothing
   mapM_
     (destroyBuffer ctx)
-    [res.porHudVbo, res.porHudStaging, res.porWireVbo, res.porParticleVbo, res.porParticleSsbo]
+    [ res.porHudVbo
+    , res.porHudStaging
+    , res.porWireVbo
+    , res.porRibbonVbo
+    , res.porParticleVbo
+    , res.porParticleSsbo
+    ]
   destroyImage ctx res.porHudImg

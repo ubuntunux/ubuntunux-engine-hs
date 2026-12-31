@@ -6,6 +6,15 @@ import Data.Map.Strict qualified as Map
 import Data.Vector.Unboxed qualified as VU
 import Test.Tasty
 import Test.Tasty.HUnit
+import Ubx.Core.Math
+  ( Vec3 (..)
+  , mat4Determinant
+  , mat4FromTranslation
+  , mat4Inverse
+  , mat4Mul
+  , mat4ToColList
+  , quatIdentity
+  )
 import Ubx.Core.Schema
 
 main :: IO ()
@@ -75,4 +84,42 @@ main =
           case parseDdsDx10 (hdr <> payload) of
             Left e -> assertFailure (show e)
             Right img -> img.ddsPayload @?= payload
+      , testCase "AnimSidecarDto parses markers and evaluateRestSkinMatrices recovers identity" $ do
+          let scRaw =
+                "{\"clip_id\":\"attack_heavy\",\"fps\":60,\"looping\":false,\"root_bone\":\"root\",\"markers\":[{\"name\":\"hit\",\"tag\":\"hit\",\"time_sec\":0.2,\"duration_sec\":0.2},{\"name\":\"whoosh\",\"tag\":\"sfx\",\"time_sec\":0.16}]}"
+          case parseAnimSidecarDto scRaw of
+            Left e -> assertFailure (show e)
+            Right sc -> do
+              sc.asdClipId @?= Just "attack_heavy"
+              length sc.asdMarkers @?= 2
+              map (.aemDurationSec) sc.asdMarkers @?= [0.2, 0.0]
+          let wRoot = mat4FromTranslation (Vec3 0 1 0)
+              wChild = mat4Mul wRoot (mat4FromTranslation (Vec3 0.5 0.25 0))
+          case (mat4Inverse wRoot, mat4Inverse wChild) of
+            (Just ibmRoot, Just ibmChild) -> do
+              let skel =
+                    SkeletonData
+                      2
+                      "test_skel"
+                      [ BoneDefDto "root" Nothing (BoneLocalTrs (Vec3 0 1 0) quatIdentity (Vec3 1 1 1)) ibmRoot False
+                      , BoneDefDto
+                          "hand_r"
+                          (Just 0)
+                          (BoneLocalTrs (Vec3 0.5 0.25 0) quatIdentity (Vec3 1 1 1))
+                          ibmChild
+                          True
+                      ]
+                  (_, skins) = evaluateRestSkinMatrices skel
+              mapM_
+                ( \m -> do
+                    assertBool "det ~ 1" (abs (mat4Determinant m - 1.0) < 1e-4)
+                    assertBool
+                      "skin ~ I"
+                      ( all
+                          (< 1e-4)
+                          (zipWith (\a b -> abs (a - b)) (mat4ToColList m) (mat4ToColList (mat4FromTranslation (Vec3 0 0 0))))
+                      )
+                )
+                skins
+            _ -> assertFailure "expected invertible test bone matrices"
       ]

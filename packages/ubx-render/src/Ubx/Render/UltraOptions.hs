@@ -5,6 +5,7 @@ module Ubx.Render.UltraOptions
   , OceanQualityTier (..)
   , ToneMappingMode (..)
   , StylizedPostMode (..)
+  , ColorGradeLutPreset (..)
   , DebugAovTarget (..)
   , debugAovName
   , nextDebugAovTarget
@@ -21,6 +22,7 @@ where
 import Data.Aeson (FromJSON, ToJSON)
 import Data.Word (Word32)
 import GHC.Generics (Generic)
+import Ubx.Render.Passes.PostFx (ColorGradeLutPreset (..))
 
 data RenderQualityPreset
   = PresetLow
@@ -195,6 +197,10 @@ data UltraRenderOptions = UltraRenderOptions
   , uroDofIntensity :: !Float
   , uroMotionBlurIntensity :: !Float
   , uroFogDensity :: !Float
+  , uroEnableRcas :: !Bool
+  , uroLutPreset :: !ColorGradeLutPreset
+  , uroLutStrength :: !Float
+  , uroReduceFlash :: !Bool
   }
   deriving stock (Eq, Show, Generic)
 
@@ -243,6 +249,10 @@ stoneAgeUltraDefaults =
     , uroDofIntensity = 0.55
     , uroMotionBlurIntensity = 1.0
     , uroFogDensity = 0.0042
+    , uroEnableRcas = True
+    , uroLutPreset = LutFilmic
+    , uroLutStrength = 0.55
+    , uroReduceFlash = False
     }
 
 applyUltraPreset :: RenderQualityPreset -> UltraRenderOptions -> UltraRenderOptions

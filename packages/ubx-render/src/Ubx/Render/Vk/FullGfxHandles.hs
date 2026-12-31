@@ -132,11 +132,12 @@ makeSampler dev flt addr =
     )
     Nothing
 
-loadGBufPairOrStd :: FilePath -> Text -> FilePath -> ShaderBinaryPair -> IO ShaderBinaryPair
-loadGBufPairOrStd root name relSrc stdFallback = do
+loadGBufPairOrStd ::
+  Maybe FilePath -> FilePath -> Text -> FilePath -> ShaderBinaryPair -> IO ShaderBinaryPair
+loadGBufPairOrStd mSpirvDir root name relSrc stdFallback = do
   ev <-
     loadOrCookShaderSource
-      Nothing
+      mSpirvDir
       root
       relSrc
       "vert"
@@ -145,7 +146,7 @@ loadGBufPairOrStd root name relSrc stdFallback = do
       (T.unpack name <> ".vert.spv")
   ef <-
     loadOrCookShaderSource
-      Nothing
+      mSpirvDir
       root
       relSrc
       "frag"

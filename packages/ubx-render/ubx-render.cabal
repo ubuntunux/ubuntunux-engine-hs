@@ -39,13 +39,20 @@ library
     Ubx.Render.LookDevPostFx
     Ubx.Render.MeshAssets
     Ubx.Render.Passes.AovInspector
+    Ubx.Render.Passes.DebugWire
     Ubx.Render.Passes.DeferredLight
     Ubx.Render.Passes.DynamicSurface
     Ubx.Render.Passes.Environment
+    Ubx.Render.Passes.ParticlesFx
+    Ubx.Render.Passes.PostFx
     Ubx.Render.Passes.ShadowCsm
+    Ubx.Render.Passes.UiOverlay
     Ubx.Render.Phase7bShaders
     Ubx.Render.Phase7cShaders
     Ubx.Render.Phase7dShaders
+    Ubx.Render.Phase7eShaders
+    Ubx.Render.Phase7fShaders
+    Ubx.Render.Phase9bShaders
     Ubx.Render.RenderGraph
     Ubx.Render.Shaders
     Ubx.Render.Skinning
@@ -55,6 +62,7 @@ library
     Ubx.Render.UltraOptions
     Ubx.Render.UltraShaders
     Ubx.Render.UltraShowcase
+    Ubx.Render.Upscaler
     Ubx.Render.Vk.Allocator
     Ubx.Render.Vk.AovImages
     Ubx.Render.Vk.AovPass
@@ -139,6 +147,7 @@ test-suite ubx-render-test
     tasty >= 1.4,
     tasty-hunit >= 0.10,
     ubx-core-math,
+    ubx-core-schema,
     ubx-render,
     vector >= 0.13,
     vulkan >= 3.24

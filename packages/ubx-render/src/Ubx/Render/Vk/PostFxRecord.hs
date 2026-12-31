@@ -183,6 +183,12 @@ recordPostFxUltraChain cmd r sunUv jitterNdc opts = do
           Vk.IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL
           rd
           comp
+      bloomOn = opts.uroEnableBloom && opts.uroBloomIntensity > 0.001
+      bloomStr = if bloomOn then opts.uroBloomIntensity else 0.0
+      effExposure = if opts.uroReduceFlash then min opts.uroExposure 0.52 else opts.uroExposure
+      effBloom = if opts.uroReduceFlash then min bloomStr 0.18 else bloomStr
+      effGodRays =
+        if opts.uroReduceFlash then min opts.uroGodRaysIntensity 0.12 else opts.uroGodRaysIntensity
 
   -- 1. Auto-Exposure (16x16 shared-memory log-luma reduction)
   dispatchComputeGroups
@@ -213,7 +219,7 @@ recordPostFxUltraChain cmd r sunUv jitterNdc opts = do
     , fw sunUv.v2y
     , fw 0.85
     , fw 0.94
-    , fw opts.uroGodRaysIntensity
+    , fw effGodRays
     , fw (if opts.uroEnableGodRays then 1.0 else 0.0)
     ]
     dw
@@ -280,15 +286,13 @@ recordPostFxUltraChain cmd r sunUv jitterNdc opts = do
     [ fw dwF
     , fw dhF
     , fw 1.0
-    , fw (if opts.uroEnableTaauRcas then 1.0 else 0.0)
+    , fw (if opts.uroEnableTaauRcas && opts.uroEnableRcas then 1.0 else 0.0)
     ]
     dw
     dh
   toRd r.pfrHdrRcas
 
   -- 6. Karis + CoD Dual-Filter Tent Bloom (5 mips)
-  let bloomOn = opts.uroEnableBloom && opts.uroBloomIntensity > 0.001
-      bloomStr = if bloomOn then opts.uroBloomIntensity else 0.0
   case r.pfrBloomMips of
     [] -> pure ()
     (m0 : _) -> do
@@ -301,7 +305,7 @@ recordPostFxUltraChain cmd r sunUv jitterNdc opts = do
         , fw (1.0 / fromIntegral m0.giWidth)
         , fw (1.0 / fromIntegral m0.giHeight)
         , fw 0.32
-        , fw (bloomStr * 1.45)
+        , fw (effBloom * 1.45)
         , 0
         , 0
         ]
@@ -318,7 +322,7 @@ recordPostFxUltraChain cmd r sunUv jitterNdc opts = do
       , fw (1.0 / fromIntegral dst.giWidth)
       , fw (1.0 / fromIntegral dst.giHeight)
       , fw 0.32
-      , fw bloomStr
+      , fw effBloom
       , 1
       , 0
       ]
@@ -341,7 +345,7 @@ recordPostFxUltraChain cmd r sunUv jitterNdc opts = do
       , fw (1.0 / fromIntegral dst.giWidth)
       , fw (1.0 / fromIntegral dst.giHeight)
       , fw 0.32
-      , fw (bloomStr * 0.72)
+      , fw (effBloom * 0.72)
       , 2
       , 0
       ]
@@ -380,10 +384,10 @@ recordPostFxUltraChain cmd r sunUv jitterNdc opts = do
     , fw dhF
     , fw invW
     , fw invH
-    , fw opts.uroExposure
-    , fw (if bloomOn then opts.uroBloomIntensity else 0.0)
-    , fw (if opts.uroEnableGodRays then opts.uroGodRaysIntensity * 0.45 else 0.0)
-    , fw 0.55
+    , fw effExposure
+    , fw (if bloomOn then effBloom else 0.0)
+    , fw (if opts.uroEnableGodRays then effGodRays * 0.45 else 0.0)
+    , fw opts.uroLutStrength
     , fw 0.22
     , tmOp
     , autoExpF
@@ -459,12 +463,13 @@ recordPostFxUltraChain cmd r sunUv jitterNdc opts = do
         wr
         comp
         rd
+      let filmExp = if opts.uroReduceFlash then 0.84 else 1.02
       dispatchComputeWords
         cmd
         r.pfrFilmStage
         [ dw
         , dh
-        , fw 1.02
+        , fw filmExp
         , fw 1.0
         , 6 -- fog + dof warm film tint
         , 1

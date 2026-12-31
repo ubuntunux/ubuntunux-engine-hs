@@ -36,6 +36,14 @@ def main() -> int:
         ("phase7b_verify", [ubx_cli, "phase7b-verify", "--project-root", str(root), "--out-dir", str(run_dir / "phase7b")]),
         ("phase7c_verify", [ubx_cli, "phase7c-verify", "--project-root", str(root), "--out-dir", str(run_dir / "phase7c")]),
         ("phase7d_verify", [ubx_cli, "phase7d-verify", "--project-root", str(root), "--out-dir", str(run_dir / "phase7d")]),
+        ("phase7e_verify", [ubx_cli, "phase7e-verify", "--project-root", str(root), "--out-dir", str(run_dir / "phase7e")]),
+        ("phase7f_verify", [ubx_cli, "phase7f-verify", "--project-root", str(root), "--out-dir", str(run_dir / "phase7f")]),
+        ("phase8a_verify", [ubx_cli, "phase8a-verify", "--project-root", str(root), "--out-dir", str(run_dir / "phase8a")]),
+        ("phase8b_verify", [ubx_cli, "phase8b-verify", "--project-root", str(root), "--out-dir", str(run_dir / "phase8b")]),
+        ("phase8c_verify", [ubx_cli, "phase8c-verify", "--project-root", str(root), "--out-dir", str(run_dir / "phase8c")]),
+        ("phase9a_verify", [ubx_cli, "phase9a-verify", "--project-root", str(root), "--out-dir", str(run_dir / "phase9a")]),
+        ("phase9b_verify", [ubx_cli, "phase9b-verify", "--project-root", str(root), "--out-dir", str(run_dir / "phase9b")]),
+        ("phase9c_verify", [ubx_cli, "phase9c-verify", "--project-root", str(root), "--out-dir", str(run_dir / "phase9c")]),
         ("ultra_verify", [ubx_cli, "ultra-verify", "--project-root", str(root), "--out-dir", str(run_dir / "ultra_verify")]),
     ]
     failed = 0

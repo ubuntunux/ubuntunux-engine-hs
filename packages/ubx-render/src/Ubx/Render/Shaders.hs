@@ -4,6 +4,7 @@ module Ubx.Render.Shaders
   , loadGraphicsShaderPair
   , loadComputeShader
   , loadOrCookShaderSource
+  , resolveShaderReflectPath
   , loadAovInspectorShader
   )
 where
@@ -69,40 +70,45 @@ ensureCookedSuiteDir mSpirvDir projectRoot =
   case mSpirvDir of
     Just dir -> pure (Right ("precompiled_spirv", dir))
     Nothing -> do
-      let cached = projectRoot </> "tmp" </> "latest" </> "cooked_shaders"
-      hasStatic <- doesFileExist (cached </> "static_pbr.vert.spv")
-      hasPostfx <- doesFileExist (cached </> "lookdev_postfx.comp.spv")
-      if hasStatic && hasPostfx
-        then pure (Right ("precompiled_spirv_cache", cached))
+      let bundled = projectRoot </> "shaders" </> "spirv"
+      hasBundled <- doesFileExist (bundled </> "static_pbr.vert.spv")
+      if hasBundled
+        then pure (Right ("precompiled_spirv", bundled))
         else do
-          mForge <-
-            findFirstExisting
-              [ projectRoot </> "ubuntunux-engine-hs/ubuntunux_asset_manager/target/release/forge_cli"
-              , projectRoot </> "ubuntunux_asset_manager/target/release/forge_cli"
-              , "/mnt/Workspace/ubuntunux_asset_manager/target/release/forge_cli"
-              ]
-          mShaders <-
-            findFirstExisting
-              [ projectRoot </> "ubuntunux-engine-hs/ubuntunux_asset_manager/shaders/slang/passes/static_pbr.slang"
-              , projectRoot </> "ubuntunux_asset_manager/shaders/slang/passes/static_pbr.slang"
-              ]
-          case (mForge, mShaders) of
-            (Just forgeBin, Just shaderFile) -> do
-              createDirectoryIfMissing True cached
-              let shadersDir =
-                    if "ubuntunux-engine-hs" `T.isInfixOf` T.pack shaderFile
-                      then projectRoot </> "ubuntunux-engine-hs/ubuntunux_asset_manager/shaders"
-                      else projectRoot </> "ubuntunux_asset_manager/shaders"
-              (code, _out, err) <-
-                readProcessWithExitCode
-                  forgeBin
-                  ["cook-shd", "--suite-dir", shadersDir, "--out-dir", cached]
-                  ""
-              case code of
-                ExitSuccess -> pure (Right ("forge_cli_cooked_spirv", cached))
-                ExitFailure n ->
-                  pure (Left ("forge_cli cook-shd failed (" <> T.pack (show n) <> "): " <> T.pack err))
-            _ -> pure (Left "could not locate forge_cli or static_pbr.slang")
+          let cached = projectRoot </> "tmp" </> "latest" </> "cooked_shaders"
+          hasStatic <- doesFileExist (cached </> "static_pbr.vert.spv")
+          hasPostfx <- doesFileExist (cached </> "lookdev_postfx.comp.spv")
+          if hasStatic && hasPostfx
+            then pure (Right ("precompiled_spirv_cache", cached))
+            else do
+              mForge <-
+                findFirstExisting
+                  [ projectRoot </> "ubuntunux-engine-hs/ubuntunux_asset_manager/target/release/forge_cli"
+                  , projectRoot </> "ubuntunux_asset_manager/target/release/forge_cli"
+                  , "/mnt/Workspace/ubuntunux_asset_manager/target/release/forge_cli"
+                  ]
+              mShaders <-
+                findFirstExisting
+                  [ projectRoot </> "ubuntunux-engine-hs/ubuntunux_asset_manager/shaders/slang/passes/static_pbr.slang"
+                  , projectRoot </> "ubuntunux_asset_manager/shaders/slang/passes/static_pbr.slang"
+                  ]
+              case (mForge, mShaders) of
+                (Just forgeBin, Just shaderFile) -> do
+                  createDirectoryIfMissing True cached
+                  let shadersDir =
+                        if "ubuntunux-engine-hs" `T.isInfixOf` T.pack shaderFile
+                          then projectRoot </> "ubuntunux-engine-hs/ubuntunux_asset_manager/shaders"
+                          else projectRoot </> "ubuntunux_asset_manager/shaders"
+                  (code, _out, err) <-
+                    readProcessWithExitCode
+                      forgeBin
+                      ["cook-shd", "--suite-dir", shadersDir, "--out-dir", cached]
+                      ""
+                  case code of
+                    ExitSuccess -> pure (Right ("forge_cli_cooked_spirv", cached))
+                    ExitFailure n ->
+                      pure (Left ("forge_cli cook-shd failed (" <> T.pack (show n) <> "): " <> T.pack err))
+                _ -> pure (Left "could not locate forge_cli or static_pbr.slang")
 
 loadGraphicsShaderPair :: Text -> Maybe FilePath -> FilePath -> IO (Either Text ShaderBinaryPair)
 loadGraphicsShaderPair baseName mSpirvDir projectRoot = do
@@ -122,8 +128,21 @@ loadComputeShader baseName mSpirvDir projectRoot = do
 loadStaticPbrShaders :: Maybe FilePath -> FilePath -> IO (Either Text ShaderBinaryPair)
 loadStaticPbrShaders = loadGraphicsShaderPair "static_pbr"
 
--- | Load a single shader `.spv` from `mSpirvDir` or `tmp/latest/cooked_shaders`,
--- invoking `forge_cli cook-shd --source` on demand if missing or stale.
+-- | Resolve a `.reflect.json` sidecar checking explicit `--spirv-dir`, bundled
+-- `shaders/spirv` (`full_gfx`), and `tmp/latest/cooked_shaders`.
+resolveShaderReflectPath :: Maybe FilePath -> FilePath -> FilePath -> IO (Maybe FilePath)
+resolveShaderReflectPath mSpirvDir projectRoot spvName =
+  let refName = replaceExtension spvName ".reflect.json"
+      cands =
+        maybe [] (\d -> [d </> refName, d </> "full_gfx" </> refName]) mSpirvDir
+          <> [ projectRoot </> "shaders" </> "spirv" </> refName
+             , projectRoot </> "shaders" </> "spirv" </> "full_gfx" </> refName
+             , projectRoot </> "tmp" </> "latest" </> "cooked_shaders" </> refName
+             ]
+   in findFirstExisting cands
+
+-- | Load a single shader `.spv` from `mSpirvDir`, bundled `shaders/spirv` (`full_gfx`),
+-- or `tmp/latest/cooked_shaders`, invoking `forge_cli cook-shd --source` on demand if missing or stale.
 loadOrCookShaderSource ::
   Maybe FilePath ->
   FilePath ->
@@ -134,13 +153,13 @@ loadOrCookShaderSource ::
   FilePath ->
   IO (Either Text ByteString)
 loadOrCookShaderSource mSpirvDir projectRoot relShaderPath stage mEntryPoint mIncludeRel spvFileName = do
-  mExplicit <- case mSpirvDir of
-    Nothing -> pure Nothing
-    Just dir -> do
-      let p = dir </> spvFileName
-      ok <- doesFileExist p
-      pure (if ok then Just p else Nothing)
-  case mExplicit of
+  let precompiledCands =
+        maybe [] (\dir -> [dir </> spvFileName, dir </> "full_gfx" </> spvFileName]) mSpirvDir
+          <> [ projectRoot </> "shaders" </> "spirv" </> spvFileName
+             , projectRoot </> "shaders" </> "spirv" </> "full_gfx" </> spvFileName
+             ]
+  mPrecompiled <- findFirstExisting precompiledCands
+  case mPrecompiled of
     Just p -> Right <$> BS.readFile p
     Nothing -> do
       mSource <-

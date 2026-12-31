@@ -7,16 +7,29 @@ module Ubx.Sim.Kits.Navigation
   , detectNavIsland
   , flowDirection
   , boidsSteer
+  , WorldNavGrid (..)
+  , bakeNavGridFromHeightField
+  , worldToNavCell
+  , navCellToWorld
+  , isNavWalkable
+  , findWorldNavPath
+  , computeFlowField
   )
 where
 
 import Data.List (sortOn)
 import Data.Map.Strict qualified as Map
+import Data.Sequence (Seq (..), (|>))
+import Data.Sequence qualified as Seq
 import Data.Set (Set)
 import Data.Set qualified as Set
 import Data.Text (Text)
+import Data.Vector.Unboxed qualified as VU
+import Data.Word (Word32)
 import GHC.Generics (Generic)
-import Ubx.Core.Math (Vec3 (..), safeNormalize, v3Add, v3Scale, v3Sub)
+import Ubx.Core.Math (Vec3 (..), degreeToRadian, safeNormalize, v3Add, v3Scale, v3Sub)
+import Ubx.Core.Schema (HeightField (..), sampleHeightBilinear)
+import Ubx.Sim.Kits.Spatial (sampleHeightFieldNormal)
 
 data NavGrid = NavGrid
   { ngWidth :: !Int
@@ -97,3 +110,96 @@ boidsSteer selfPos others
               (Vec3 0 0 0)
               others
        in safeNormalize (v3Add cohesion (v3Scale 0.6 sep))
+
+data WorldNavGrid = WorldNavGrid
+  { wngWidth :: !Int
+  , wngHeight :: !Int
+  , wngCellSizeM :: !Float
+  , wngOriginX :: !Float
+  , wngOriginZ :: !Float
+  , wngWalkable :: !(VU.Vector Bool)
+  }
+  deriving stock (Eq, Show)
+
+bakeNavGridFromHeightField :: HeightField -> Float -> WorldNavGrid
+bakeNavGridFromHeightField hf maxSlopeDeg =
+  let w = hf.hfWidth
+      h = hf.hfHeight
+      cs = max 0.05 hf.hfCellSizeM
+      cosMax = cos (degreeToRadian maxSlopeDeg)
+      isWalk idx =
+        let ix = idx `mod` w
+            iz = idx `div` w
+            wx = hf.hfOriginX + fromIntegral ix * cs
+            wz = hf.hfOriginZ + fromIntegral iz * cs
+         in case sampleHeightBilinear hf wx wz of
+              Nothing -> False
+              Just _ ->
+                let Vec3 _ ny _ = sampleHeightFieldNormal hf wx wz
+                 in ny >= cosMax
+   in WorldNavGrid w h cs hf.hfOriginX hf.hfOriginZ (VU.generate (w * h) isWalk)
+
+worldToNavCell :: WorldNavGrid -> Float -> Float -> (Int, Int)
+worldToNavCell g x z =
+  let cs = max 0.05 g.wngCellSizeM
+      gx = max 0 (min (g.wngWidth - 1) (floor ((x - g.wngOriginX) / cs + 0.5)))
+      gz = max 0 (min (g.wngHeight - 1) (floor ((z - g.wngOriginZ) / cs + 0.5)))
+   in (gx, gz)
+
+navCellToWorld :: WorldNavGrid -> (Int, Int) -> Vec3
+navCellToWorld g (gx, gz) =
+  Vec3
+    (g.wngOriginX + fromIntegral gx * g.wngCellSizeM)
+    0.0
+    (g.wngOriginZ + fromIntegral gz * g.wngCellSizeM)
+
+isNavWalkable :: WorldNavGrid -> (Int, Int) -> Bool
+isNavWalkable g (gx, gz)
+  | gx < 0 || gz < 0 || gx >= g.wngWidth || gz >= g.wngHeight = False
+  | otherwise =
+      let idx = gz * g.wngWidth + gx
+       in idx < VU.length g.wngWalkable && g.wngWalkable VU.! idx
+
+findWorldNavPath :: WorldNavGrid -> Vec3 -> Vec3 -> Maybe [Vec3]
+findWorldNavPath g (Vec3 sx _ sz) (Vec3 gx _ gz) =
+  let start = worldToNavCell g sx sz
+      goal = worldToNavCell g gx gz
+      blocked =
+        Set.fromList
+          [ (ix, iz)
+          | iz <- [0 .. g.wngHeight - 1]
+          , ix <- [0 .. g.wngWidth - 1]
+          , not (isNavWalkable g (ix, iz))
+          ]
+      flat = NavGrid g.wngWidth g.wngHeight blocked
+   in case aStarGrid flat start goal of
+        NavPath cells -> Just (map (navCellToWorld g) cells)
+        NavIslandDetected _ -> Nothing
+
+computeFlowField :: WorldNavGrid -> Vec3 -> VU.Vector Word32
+computeFlowField g (Vec3 gx _ gz) =
+  let w = g.wngWidth
+      h = g.wngHeight
+      total = w * h
+      goal@(cx, cz) = worldToNavCell g gx gz
+      idx (ix, iz) = iz * w + ix
+      inf = maxBound :: Word32
+      initCosts = VU.replicate total inf
+      startQueue = if isNavWalkable g goal then Seq.singleton goal else Seq.empty
+      startCosts = if isNavWalkable g goal then initCosts VU.// [(idx goal, 0)] else initCosts
+      bfs costs Seq.Empty = costs
+      bfs costs (cur@(qx, qz) :<| rest) =
+        let curCost = costs VU.! idx cur
+            nbs =
+              [ (nx, nz)
+              | (dx, dz) <- [(1, 0), (-1, 0), (0, 1), (0, -1)]
+              , let nx = qx + dx
+                    nz = qz + dz
+              , isNavWalkable g (nx, nz)
+              , costs VU.! idx (nx, nz) == inf
+              ]
+            updates = [(idx nb, curCost + 1) | nb <- nbs]
+            costs' = costs VU.// updates
+            queue' = foldl' (|>) rest nbs
+         in bfs costs' queue'
+   in if cx >= 0 && cz >= 0 && cx < w && cz < h then bfs startCosts startQueue else initCosts

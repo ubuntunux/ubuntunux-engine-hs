@@ -8,6 +8,7 @@ module Ubx.Render.Vk.PostFxSetup
   , createImage2DMips
   , destroyImage2DMips
   , createPostFxResources
+  , uploadColorGradeLut32
   , resetPostFxExposure
   , destroyPostFxResources
   )
@@ -19,9 +20,10 @@ import Data.ByteString qualified as BS
 import Data.IORef (IORef, newIORef)
 import Data.Vector qualified as V
 import Data.Vector.Storable qualified as VS
-import Data.Word (Word16, Word32)
+import Data.Word (Word32)
 import Foreign.Marshal.Array (withArray)
 import Foreign.Ptr (castPtr)
+import Ubx.Render.Passes.PostFx (ColorGradeLutPreset (..), buildColorGradeLut32Rgba16f)
 import Ubx.Render.UltraShaders (UltraShaderBundle (..))
 import Ubx.Render.Vk.ComputeStage
   ( ComputeStage (..)
@@ -32,7 +34,6 @@ import Ubx.Render.Vk.ComputeStage
   , writeCsStorageImg
   )
 import Ubx.Render.Vk.Context (VkContext (..), findMemoryType)
-import Ubx.Render.Vk.CubeImage (f32ToF16)
 import Ubx.Render.Vk.FullGfxTypes (GpuImageMipChain (..))
 import Ubx.Render.Vk.GBufferTargets (GBufferTargets (..), oneShotGb)
 import Ubx.Render.Vk.Resources
@@ -153,6 +154,7 @@ data PostFxResources = PostFxResources
   , pfrFilmStage :: !ComputeStage
   , pfrPingPong :: !(IORef Bool)
   , pfrHistoryValid :: !(IORef Bool)
+  , pfrActiveLutPreset :: !(IORef ColorGradeLutPreset)
   }
 
 makeSampler :: Vk.Device -> Vk.Filter -> IO Vk.Sampler
@@ -171,19 +173,9 @@ makeSampler dev flt =
     )
     Nothing
 
-uploadFilmicLut32 :: VkContext -> GpuImage3D -> IO ()
-uploadFilmicLut32 ctx lut = do
-  let n = 32 :: Int
-      nf = 31.0 :: Float
-      sampleOne z y x =
-        let r = fromIntegral x / nf
-            g = fromIntegral y / nf
-            b = fromIntegral z / nf
-            -- Subtle warm-key / cool-shadow cinematic curve (non-identity, faithful).
-            luma = 0.2126 * r + 0.7152 * g + 0.0722 * b
-            sc c k = max 0.0 (min 1.0 (c * (0.98 + 0.06 * luma) + k * (1.0 - luma)))
-         in [f32ToF16 (sc r 0.008), f32ToF16 (sc g 0.003), f32ToF16 (sc b 0.012), f32ToF16 1.0]
-      vals = [w | z <- [0 .. n - 1], y <- [0 .. n - 1], x <- [0 .. n - 1], w <- sampleOne z y x] :: [Word16]
+uploadColorGradeLut32 :: VkContext -> GpuImage3D -> ColorGradeLutPreset -> IO ()
+uploadColorGradeLut32 ctx lut preset = do
+  let vals = buildColorGradeLut32Rgba16f preset
       vec = VS.fromList vals
       byteLen = VS.length vec * 2
   stage <-
@@ -295,7 +287,7 @@ createPostFxResources ctx intW intH dispW dispH gbuf sh = do
       32
       f16
       (Vk.IMAGE_USAGE_SAMPLED_BIT .|. Vk.IMAGE_USAGE_TRANSFER_DST_BIT)
-  uploadFilmicLut32 ctx lut3d
+  uploadColorGradeLut32 ctx lut3d LutFilmic
   ldrTone <- createImage2D ctx dispW dispH u8 uLdr asp
   ldrFin <- createImage2D ctx dispW dispH u8 uLdr asp
 
@@ -424,6 +416,7 @@ createPostFxResources ctx intW intH dispW dispH gbuf sh = do
 
   ppRef <- newIORef False
   hvRef <- newIORef False
+  lutRef <- newIORef LutFilmic
   oneShotGb ctx $ \cmd -> do
     let initRd vkImg mips =
           forM_ [0 .. mips - 1] $ \lvl ->
@@ -487,6 +480,7 @@ createPostFxResources ctx intW intH dispW dispH gbuf sh = do
       filmSt
       ppRef
       hvRef
+      lutRef
 
 resetPostFxExposure :: VkContext -> PostFxResources -> IO ()
 resetPostFxExposure ctx r =

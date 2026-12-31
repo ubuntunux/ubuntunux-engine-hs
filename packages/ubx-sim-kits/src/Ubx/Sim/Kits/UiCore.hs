@@ -6,6 +6,9 @@ module Ubx.Sim.Kits.UiCore
   , ClipMask (..)
   , NineSliceSpec (..)
   , UiFocusDir (..)
+  , UiPointerAction (..)
+  , UiPointerState (..)
+  , emptyUiPointerState
   , UiNode (..)
   , UiTree (..)
   , LaidOutNode (..)
@@ -15,6 +18,9 @@ module Ubx.Sim.Kits.UiCore
   , layoutUiTree
   , moveUiFocus
   , hitTestUi
+  , pointerMoveUi
+  , pointerDownUi
+  , pointerUpUi
   , queryUiTree
   )
 where
@@ -73,6 +79,25 @@ instance FromJSON NineSliceSpec
 
 data UiFocusDir = FocusLeft | FocusRight | FocusUp | FocusDown
   deriving stock (Eq, Show, Generic)
+
+data UiPointerAction
+  = PointerNone
+  | PointerHovered !Text
+  | PointerPressed !Text
+  | PointerClicked !Text
+  deriving stock (Eq, Show, Generic)
+
+instance ToJSON UiPointerAction
+instance FromJSON UiPointerAction
+
+data UiPointerState = UiPointerState
+  { upsHoveredId :: !(Maybe Text)
+  , upsPressedId :: !(Maybe Text)
+  }
+  deriving stock (Eq, Show, Generic)
+
+emptyUiPointerState :: UiPointerState
+emptyUiPointerState = UiPointerState Nothing Nothing
 
 data UiNode = UiNode
   { unId :: !Text
@@ -263,6 +288,33 @@ hitTestUi viewport px py tree =
           Just hit -> Just hit
           Nothing -> if n.lonFocusable && inRect n.lonRect then Just n.lonId else Nothing
    in go laid
+
+pointerMoveUi ::
+  UiRect -> Float -> Float -> UiTree -> UiPointerState -> (Maybe Text, UiPointerState)
+pointerMoveUi viewport px py tree st =
+  let hit = hitTestUi viewport px py tree
+   in (hit, st {upsHoveredId = hit})
+
+pointerDownUi ::
+  UiRect -> Float -> Float -> UiTree -> UiPointerState -> (Maybe Text, UiPointerState)
+pointerDownUi viewport px py tree st =
+  let (hit, st1) = pointerMoveUi viewport px py tree st
+   in (hit, st1 {upsPressedId = hit})
+
+pointerUpUi ::
+  UiRect ->
+  Float ->
+  Float ->
+  UiTree ->
+  UiPointerState ->
+  (UiPointerAction, UiTree, UiPointerState)
+pointerUpUi viewport px py tree st =
+  let (hit, st1) = pointerMoveUi viewport px py tree st
+      st2 = st1 {upsPressedId = Nothing}
+   in case (st.upsPressedId, hit) of
+        (Just p, Just h) | p == h -> (PointerClicked h, tree {utFocusedId = Just h}, st2)
+        (_, Just h) -> (PointerHovered h, tree, st2)
+        _ -> (PointerNone, tree, st2)
 
 queryUiTree :: UiRect -> UiTree -> UiQueryNode
 queryUiTree viewport tree = toQ (layoutUiTree viewport tree)

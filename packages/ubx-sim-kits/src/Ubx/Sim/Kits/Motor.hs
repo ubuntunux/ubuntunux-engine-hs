@@ -1,5 +1,5 @@
--- | Motor controller, coyote/buffer, spring-arm camera, and Tokusatsu
--- `CameraCutInputHold` (`Local` mecha-relative control + `0.4..0.6s Input Hold`
+-- | Motor controller, coyote/buffer, spring-arm camera, and generic
+-- `CameraCutInputHold` (`Local` actor-relative control + `0.4..0.6s Input Hold`
 -- preventing direction-flip spikes during sudden low-angle cinematic cuts).
 module Ubx.Sim.Kits.Motor
   ( MotorConfig (..)
@@ -73,15 +73,15 @@ triggerCinematicCut holdTicks lastWorldDir hold =
         }
 
 -- | Resolves movement direction safely across sudden camera angle cuts using
--- Local mecha-relative basis + Input Hold direction caching.
+-- Local actor-relative basis + Input Hold direction caching.
 resolveCutSafeMoveDir :: Float -> Vec2 -> CameraCutInputHold -> (Vec3, CameraCutInputHold)
-resolveCutSafeMoveDir mechaYawRad rawStick hold
+resolveCutSafeMoveDir actorYawRad rawStick hold
   | hold.cchHoldTicksLeft > 0 =
       ( hold.cchCachedLocalDir
       , hold {cchHoldTicksLeft = hold.cchHoldTicksLeft - 1}
       )
   | otherwise =
-      let fwd = forwardXz mechaYawRad
+      let fwd = forwardXz actorYawRad
           right = Vec3 fwd.v3z 0 (-(fwd.v3x))
           worldDir = safeNormalize (v3Add (v3Scale rawStick.v2y fwd) (v3Scale rawStick.v2x right))
        in ( worldDir

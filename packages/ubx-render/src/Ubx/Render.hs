@@ -7,19 +7,27 @@ module Ubx.Render
   , module Ubx.Render.LookDevPostFx
   , module Ubx.Render.MeshAssets
   , module Ubx.Render.Passes.AovInspector
+  , module Ubx.Render.Passes.DebugWire
   , module Ubx.Render.Passes.DeferredLight
   , module Ubx.Render.Passes.DynamicSurface
   , module Ubx.Render.Passes.Environment
+  , module Ubx.Render.Passes.ParticlesFx
+  , module Ubx.Render.Passes.PostFx
   , module Ubx.Render.Passes.ShadowCsm
+  , module Ubx.Render.Passes.UiOverlay
   , module Ubx.Render.Phase7bShaders
   , module Ubx.Render.Phase7cShaders
   , module Ubx.Render.Phase7dShaders
+  , module Ubx.Render.Phase7eShaders
+  , module Ubx.Render.Phase7fShaders
+  , module Ubx.Render.Phase9bShaders
   , module Ubx.Render.RenderGraph
   , module Ubx.Render.Skinning
   , module Ubx.Render.SpriteFlipbook
   , module Ubx.Render.Turnaround
   , module Ubx.Render.UltraShaders
   , module Ubx.Render.UltraShowcase
+  , module Ubx.Render.Upscaler
   , module Ubx.Render.Vk.Allocator
   , module Ubx.Render.Vk.AovImages
   , module Ubx.Render.Vk.AovPass
@@ -60,13 +68,20 @@ import Ubx.Render.Font
 import Ubx.Render.LookDevPostFx
 import Ubx.Render.MeshAssets
 import Ubx.Render.Passes.AovInspector
+import Ubx.Render.Passes.DebugWire
 import Ubx.Render.Passes.DeferredLight
 import Ubx.Render.Passes.DynamicSurface
 import Ubx.Render.Passes.Environment
+import Ubx.Render.Passes.ParticlesFx
+import Ubx.Render.Passes.PostFx
 import Ubx.Render.Passes.ShadowCsm
+import Ubx.Render.Passes.UiOverlay
 import Ubx.Render.Phase7bShaders
 import Ubx.Render.Phase7cShaders
 import Ubx.Render.Phase7dShaders
+import Ubx.Render.Phase7eShaders
+import Ubx.Render.Phase7fShaders
+import Ubx.Render.Phase9bShaders
 import Ubx.Render.RenderGraph
 import Ubx.Render.Shaders
 import Ubx.Render.Skinning
@@ -75,6 +90,7 @@ import Ubx.Render.Turnaround
 import Ubx.Render.Types
 import Ubx.Render.UltraShaders
 import Ubx.Render.UltraShowcase
+import Ubx.Render.Upscaler
 import Ubx.Render.Vk.Allocator
 import Ubx.Render.Vk.AovImages
 import Ubx.Render.Vk.AovPass

@@ -9,6 +9,12 @@ module Ubx.Sim.Kits.AgentAi
   , chooseUtilityAction
   , SomaticState (..)
   , MindStorylet (..)
+  , module Ubx.Sim.Kits.AgentAi.Dna
+  , module Ubx.Sim.Kits.AgentAi.Synapse
+  , module Ubx.Sim.Kits.AgentAi.SelfMonitor
+  , module Ubx.Sim.Kits.AgentAi.Volition
+  , module Ubx.Sim.Kits.AgentAi.Utility
+  , module Ubx.Sim.Kits.AgentAi.Mind
   , runParallelNpcSim
   )
 where
@@ -20,6 +26,12 @@ import Data.Text (Text)
 import Data.Word (Word64)
 import GHC.Generics (Generic)
 import Ubx.Core.Math (Transform (..), Vec3 (..), v3Add)
+import Ubx.Sim.Kits.AgentAi.Dna
+import Ubx.Sim.Kits.AgentAi.Mind
+import Ubx.Sim.Kits.AgentAi.SelfMonitor
+import Ubx.Sim.Kits.AgentAi.Synapse
+import Ubx.Sim.Kits.AgentAi.Utility
+import Ubx.Sim.Kits.AgentAi.Volition
 import Ubx.Sim.Schedule (parallelGatherApply)
 import Ubx.Sim.World (SimWorld (..), getTransform, setTransform)
 
@@ -46,11 +58,11 @@ reinforceSynapse reward (SynapseLtp w cnt) =
 data SelfMonitorState = SelfMonitorState
   { smHpRatio :: !Float
   , smEnergyRatio :: !Float
-  , smCityDamagePct :: !Float
+  , smThreatPct :: !Float
   }
   deriving stock (Eq, Show, Generic)
 
-data VolitionGoal = GoalDefend | GoalAssault | GoalRetreat | GoalCombine
+data VolitionGoal = GoalDefend | GoalAssault | GoalRetreat | GoalSynergy
   deriving stock (Eq, Ord, Show, Generic)
 
 data UtilityAction = UtilityAction
@@ -62,9 +74,9 @@ data UtilityAction = UtilityAction
 chooseUtilityAction :: NpcDna -> SelfMonitorState -> UtilityAction
 chooseUtilityAction dna mon =
   let cands =
-        [ UtilityAction GoalCombine (if mon.smEnergyRatio > 0.8 then 1.5 + dna.ndTeamwork else 0.1)
+        [ UtilityAction GoalSynergy (if mon.smEnergyRatio > 0.8 then 1.5 + dna.ndTeamwork else 0.1)
         , UtilityAction GoalAssault (dna.ndAggression * mon.smHpRatio)
-        , UtilityAction GoalDefend ((1.0 - mon.smHpRatio) * 0.8 + mon.smCityDamagePct * 0.01)
+        , UtilityAction GoalDefend ((1.0 - mon.smHpRatio) * 0.8 + mon.smThreatPct * 0.01)
         , UtilityAction GoalRetreat ((1.0 - dna.ndCourage) * (1.0 - mon.smHpRatio))
         ]
    in case sortOn (Down . (.uaScore)) cands of

@@ -10,7 +10,10 @@ module Ubx.Sim.Kits.Spatial
   , chunkCoordOf
   , WorldCellStreamer (..)
   , updateCellStreamer
+  , mkHeightFieldFromFn
+  , mkFlatHeightField
   , sampleGroundHeightSafe
+  , sampleHeightFieldNormal
   )
 where
 
@@ -18,11 +21,12 @@ import Data.List (sortOn)
 import Data.Maybe (fromMaybe, mapMaybe)
 import Data.Set (Set)
 import Data.Set qualified as Set
+import Data.Vector.Unboxed qualified as VU
 import Data.Word (Word64)
 import GHC.Generics (Generic)
 import Ubx.Core.Ids (EntityId, unHandle)
 import Ubx.Core.Math
-import Ubx.Core.Schema (HeightField, sampleHeightBilinear)
+import Ubx.Core.Schema (HeightField (..), sampleHeightBilinear)
 
 data BvhEntry = BvhEntry
   { beEntity :: !EntityId
@@ -107,6 +111,38 @@ updateCellStreamer playerPos st =
         , wcsEpoch = st.wcsEpoch + 1
         }
 
+mkHeightFieldFromFn ::
+  Int ->
+  Int ->
+  Float ->
+  (Float -> Float -> Float) ->
+  (Float -> Float -> Bool) ->
+  HeightField
+mkHeightFieldFromFn wRaw hRaw cellRaw heightFn holeFn =
+  let w = max 2 wRaw
+      h = max 2 hRaw
+      cs = max 0.05 cellRaw
+      ox = -(fromIntegral (w - 1) * cs * 0.5)
+      oz = -(fromIntegral (h - 1) * cs * 0.5)
+      wx idx = ox + fromIntegral (idx `mod` w) * cs
+      wz idx = oz + fromIntegral (idx `div` w) * cs
+      heights = VU.generate (w * h) (\i -> heightFn (wx i) (wz i))
+      holes = VU.generate (w * h) (\i -> holeFn (wx i) (wz i))
+   in HeightField w h cs ox oz heights holes
+
+mkFlatHeightField :: Int -> Int -> Float -> Float -> HeightField
+mkFlatHeightField w h cs y = mkHeightFieldFromFn w h cs (\_ _ -> y) (\_ _ -> False)
+
 sampleGroundHeightSafe :: HeightField -> Float -> Float -> Float
 sampleGroundHeightSafe hf x z =
   fromMaybe 0.0 (sampleHeightBilinear hf x z)
+
+sampleHeightFieldNormal :: HeightField -> Float -> Float -> Vec3
+sampleHeightFieldNormal hf x z =
+  let eps = max 0.05 (hf.hfCellSizeM * 0.5)
+      hx0 = sampleGroundHeightSafe hf (x - eps) z
+      hx1 = sampleGroundHeightSafe hf (x + eps) z
+      hz0 = sampleGroundHeightSafe hf x (z - eps)
+      hz1 = sampleGroundHeightSafe hf x (z + eps)
+      n = safeNormalize (Vec3 (hx0 - hx1) (2.0 * eps) (hz0 - hz1))
+   in if v3LengthSq n <= 1e-12 then Vec3 0 1 0 else n

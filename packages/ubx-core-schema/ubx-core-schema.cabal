@@ -19,17 +19,20 @@ library
   hs-source-dirs: src
   exposed-modules:
     Ubx.Core.Schema
+    Ubx.Core.Schema.AnimDocs
     Ubx.Core.Schema.AssetDocs
     Ubx.Core.Schema.AssetLayer
     Ubx.Core.Schema.Formats
     Ubx.Core.Schema.FramePacket
     Ubx.Core.Schema.Gltf
+    Ubx.Core.Schema.GltfAnim
     Ubx.Core.Schema.JsonSchema
     Ubx.Core.Schema.Protocol
   build-depends:
     aeson >= 2.1,
     aeson-pretty >= 0.8,
     base >= 4.18 && < 5,
+    base64-bytestring >= 1.2,
     binary >= 0.8,
     bytestring >= 0.11,
     containers >= 0.6,

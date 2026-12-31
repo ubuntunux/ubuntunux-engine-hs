@@ -1,11 +1,14 @@
 module Main (main) where
 
 import Data.Aeson (object, (.=))
+import Data.ByteString.Char8 qualified as BC
+import Data.Map.Strict qualified as Map
 import Data.Text qualified as T
 import Test.Tasty
 import Test.Tasty.HUnit
 import Ubx.Core.Math
 import Ubx.Core.Schema
+import Ubx.Sim.CosmeticFx
 import Ubx.Sim.Schedule
 import Ubx.Sim.World
 
@@ -76,4 +79,45 @@ main =
           worldStateHash wPar @?= worldStateHash wSeq
           assertBool "cosmetic debris spawned" (length cw1.cwParticles == 8)
           worldStateHash w0 @?= worldStateHash w0
+      , testCase ".fx v2 parser, burst/emitter/ribbon, and SimWorld isolation" $ do
+          let rawFx =
+                BC.unlines
+                  [ "{"
+                  , "  \"schema_version\": 2,"
+                  , "  \"fx_id\": \"pyro_test\","
+                  , "  \"emitter\": {"
+                  , "    \"rate_per_sec\": 60.0,"
+                  , "    \"burst_count\": 24,"
+                  , "    \"lifetime_sec\": 0.5,"
+                  , "    \"initial_speed_mps\": 4.2,"
+                  , "    \"audio_bank_ref\": \"assets/audio/test.bank\""
+                  , "  }"
+                  , "}"
+                  ]
+          case parseFxAssetJson rawFx of
+            Left err -> assertFailure (T.unpack err)
+            Right asset -> do
+              asset.fxafFxId @?= "pyro_test"
+              asset.fxafEmitter.fxesBurstCount @?= 24
+              asset.fxafEmitter.fxesSpawnRate @?= 60.0
+              let wBase = spawnN 10 (emptySimWorld defaultSimConfig)
+                  wOn = stepN 12 wBase
+                  wOff = stepN 12 wBase
+                  cosOn0 = registerFxAsset asset (newCosmeticFxWorld 77)
+                  cosOff0 = setCosmeticFxEnabled False (registerFxAsset asset (newCosmeticFxWorld 77))
+                  (bOn, cosOn1) = spawnFxBurst "pyro_test" (Vec3 0 1 0) (Vec3 0 1 0) cosOn0
+                  (bOff, cosOff1) = spawnFxBurst "pyro_test" (Vec3 0 1 0) (Vec3 0 1 0) cosOff0
+                  (_, cosOn2) = spawnFxEmitter "pyro_test" (Vec3 0 1 0) (Vec3 0 1 0) 0.5 cosOn1
+                  cosOn3 = pushRibbonSample "blade" (Vec3 0 1 0) (Vec3 1 1 0) 0.25 (Vec4 1 0.8 0.2 1) cosOn2
+                  cosOn4 = foldl' (\c _ -> stepCosmeticFx (1 / 60) c) cosOn3 [1 .. 10 :: Int]
+                  cosOff4 = foldl' (\c _ -> stepCosmeticFx (1 / 60) c) cosOff1 [1 .. 10 :: Int]
+                  (spOn, _) = drainParticleSpawns cosOn4
+                  (spOff, _) = drainParticleSpawns cosOff4
+              bOn @?= 24
+              bOff @?= 0
+              assertBool "FX on spawned seeds" (length spOn > 24)
+              assertBool "FX off stayed empty" (null spOff)
+              Map.size (fxRibbonTrails cosOn4) @?= 1
+              Map.size (fxRibbonTrails cosOff4) @?= 0
+              worldStateHash wOn @?= worldStateHash wOff
       ]

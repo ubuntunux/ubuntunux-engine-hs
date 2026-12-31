@@ -12,6 +12,7 @@ module Ubx.Core.Math.Coords
   , perspectiveLhReverseZVk
   , orthographicLhReverseZVk
   , convertGltfStaticMatrixRhToLh
+  , convertGltfBoneMatrixRhToLh
   , convertGltfPosRhToLh
   , convertGltfBoneTrsRhToLh
   )
@@ -117,6 +118,16 @@ convertGltfStaticMatrixRhToLh :: Mat4 -> Mat4
 convertGltfStaticMatrixRhToLh (Mat4 c0 c1 c2 c3) =
   let negZ (Vec4 x y z w) = Vec4 x y (-z) w
    in Mat4 (negZ c0) (negZ c1) (negZ c2) (negZ c3)
+
+-- | Converts a glTF RH bone/inverse-bind matrix to LH via similarity transform @F * M * F@,
+-- where @F = diag(1, 1, -1, 1)@, preserving @det > 0@ and matrix inversion.
+convertGltfBoneMatrixRhToLh :: Mat4 -> Mat4
+convertGltfBoneMatrixRhToLh (Mat4 (Vec4 a0 a1 a2 a3) (Vec4 b0 b1 b2 b3) (Vec4 c0 c1 c2 c3) (Vec4 d0 d1 d2 d3)) =
+  Mat4
+    (Vec4 a0 a1 (-a2) a3)
+    (Vec4 b0 b1 (-b2) b3)
+    (Vec4 (-c0) (-c1) c2 (-c3))
+    (Vec4 d0 d1 (-d2) d3)
 
 convertGltfPosRhToLh :: Vec3 -> Vec3
 convertGltfPosRhToLh (Vec3 x y z) = Vec3 x y (-z)

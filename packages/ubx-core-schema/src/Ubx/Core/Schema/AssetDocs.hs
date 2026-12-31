@@ -5,6 +5,7 @@ module Ubx.Core.Schema.AssetDocs
   , SceneDoc (..)
   , MaterialInstanceDoc (..)
   , ModelSocketRef (..)
+  , ModelColliderRef (..)
   , ModelDoc (..)
   , FxEmitterDoc (..)
   , FxDoc (..)
@@ -50,13 +51,27 @@ instance FromJSON SceneActorRef where
 
 data SceneLightRef = SceneLightRef
   { slrName :: !Text
+  , slrKind :: !Text
+  , slrColorRgb :: !Vec3
   , slrIntensity :: !Float
+  , slrDirection :: !(Maybe Vec3)
   }
   deriving stock (Eq, Show, Generic)
 
 instance FromJSON SceneLightRef where
-  parseJSON = withObject "SceneLightRef" $ \o ->
-    SceneLightRef <$> o .: "name" <*> o .:? "intensity" .!= 1.0
+  parseJSON = withObject "SceneLightRef" $ \o -> do
+    nm <- o .: "name"
+    kd <- o .:? "kind" .!= "directional"
+    colL <- o .:? "color_rgb" .!= [1.0, 1.0, 1.0 :: Float]
+    let col = case colL of
+          (r : g : b : _) -> Vec3 r g b
+          _ -> Vec3 1 1 1
+    inten <- o .:? "intensity" .!= 1.0
+    mDirL <- o .:? "direction"
+    let mDir = case mDirL of
+          Just (x : y : z : _) -> Just (Vec3 x y z)
+          _ -> Nothing
+    pure (SceneLightRef nm kd col inten mDir)
 
 data SceneDoc = SceneDoc
   { sdSceneId :: !Text
@@ -112,10 +127,28 @@ instance FromJSON ModelSocketRef where
           _ -> Vec3 0 0 0
     pure (ModelSocketRef nm bn off)
 
+data ModelColliderRef = ModelColliderRef
+  { mcrShape :: !Text
+  , mcrRadius :: !Float
+  , mcrHeight :: !Float
+  , mcrLayer :: !Text
+  }
+  deriving stock (Eq, Show, Generic)
+
+instance FromJSON ModelColliderRef where
+  parseJSON = withObject "ModelColliderRef" $ \o ->
+    ModelColliderRef
+      <$> o .: "shape"
+      <*> o .:? "radius" .!= 0.0
+      <*> o .:? "height" .!= 0.0
+      <*> o .:? "layer" .!= ""
+
 data ModelDoc = ModelDoc
   { mdName :: !Text
   , mdMeshPath :: !Text
+  , mdGameDataArchetypeId :: !(Maybe Text)
   , mdMaterialPaths :: ![Text]
+  , mdColliders :: ![ModelColliderRef]
   , mdSockets :: ![ModelSocketRef]
   }
   deriving stock (Eq, Show, Generic)
@@ -124,9 +157,11 @@ instance FromJSON ModelDoc where
   parseJSON = withObject "ModelDoc" $ \o -> do
     nm <- o .: "name"
     mp <- o .: "mesh_path"
+    arch <- o .:? "game_data_archetype_id"
     slots <- o .:? "material_slots" .!= ([] :: [MatSlotHelper])
+    cols <- o .:? "colliders" .!= []
     socks <- o .:? "sockets" .!= []
-    pure (ModelDoc nm mp [s.mshPath | s <- slots] socks)
+    pure (ModelDoc nm mp arch [s.mshPath | s <- slots] cols socks)
 
 newtype MatSlotHelper = MatSlotHelper {mshPath :: Text}
 instance FromJSON MatSlotHelper where

@@ -4,17 +4,20 @@ module Ubx.Core.Schema.FramePacket
   , RenderFramePacket (..)
   , ScreenSpaceEntityBbox (..)
   , OffscreenRenderTelemetry (..)
+  , UiDrawCmd (..)
+  , Sprite2dDrawCmd (..)
+  , DebugPrimitive (..)
   )
 where
 
 import Control.DeepSeq (NFData)
-import Data.Aeson (FromJSON, ToJSON)
+import Data.Aeson (FromJSON, ToJSON, Value)
 import Data.Text (Text)
 import Data.Word (Word32, Word64)
 import GHC.Generics (Generic)
 import Ubx.Core.Ids (EntityId)
 import Ubx.Core.Math (Aabb, Mat4, Vec3, Vec4)
-import Ubx.Core.Schema.JsonSchema (HasJsonSchema)
+import Ubx.Core.Schema.JsonSchema (HasJsonSchema (..))
 
 data CameraState = CameraState
   { camPosition :: !Vec3
@@ -100,3 +103,46 @@ instance NFData OffscreenRenderTelemetry
 instance ToJSON OffscreenRenderTelemetry
 instance FromJSON OffscreenRenderTelemetry
 instance HasJsonSchema OffscreenRenderTelemetry
+
+data UiDrawCmd = UiDrawCmd
+  { udcRectXywh :: !(Float, Float, Float, Float)
+  , udcUvRect :: !(Float, Float, Float, Float)
+  , udcColorRgba :: !Vec4
+  , udcTexture :: !(Maybe Text)
+  , udcLayer :: !Int
+  }
+  deriving stock (Eq, Show, Generic)
+
+instance NFData UiDrawCmd
+instance ToJSON UiDrawCmd
+instance FromJSON UiDrawCmd
+instance HasJsonSchema UiDrawCmd where
+  jsonSchema = jsonSchema @Value
+
+data Sprite2dDrawCmd = Sprite2dDrawCmd
+  { sdcPosXy :: !(Float, Float)
+  , sdcSizeXy :: !(Float, Float)
+  , sdcUvRect :: !(Float, Float, Float, Float)
+  , sdcColorRgba :: !Vec4
+  , sdcTexture :: !Text
+  , sdcZLayer :: !Int
+  , sdcPixelSnap :: !Bool
+  }
+  deriving stock (Eq, Show, Generic)
+
+instance NFData Sprite2dDrawCmd
+instance ToJSON Sprite2dDrawCmd
+instance FromJSON Sprite2dDrawCmd
+instance HasJsonSchema Sprite2dDrawCmd where
+  jsonSchema = jsonSchema @Value
+
+data DebugPrimitive
+  = DebugLine !Vec3 !Vec3 !Vec4
+  | DebugAabb !Aabb !Vec4
+  | DebugSphere !Vec3 !Float !Vec4
+  deriving stock (Eq, Show, Generic)
+
+instance NFData DebugPrimitive
+instance ToJSON DebugPrimitive
+instance FromJSON DebugPrimitive
+instance HasJsonSchema DebugPrimitive

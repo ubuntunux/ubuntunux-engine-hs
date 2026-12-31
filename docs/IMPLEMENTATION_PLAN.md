@@ -176,7 +176,8 @@ flowchart LR
   5. `forward_stylized_fx.slang`(절차적 정점 파동 기반 화염/합체 오라/에너지 쉴드 반투명 패스).
 - **검증 & 테스트 게이트 (`ubx-cli phase7d-verify`):** 분화구 호수+절벽 폭포+오라 쉴드 낮·황혼·야간 대기, 3D Froxel 안개(AOV), `FFT Ocean`+호수/폭포 시각 검증 & `day_vs_twilight`/`day_vs_night`/`fog_delta` SSIM, GPU 타임스탬프 JSON, VVL `0/0`.
 
-#### Phase 7-E: Temporal 업스케일러(`TAAU + RCAS` · `Upscaler`) & 시네마틱/아티스틱/특촬 Post-FX 모듈 스위트
+#### Phase 7-E: Temporal 업스케일러(`TAAU + RCAS` · `Upscaler`) & 시네마틱/아티스틱/특촬 Post-FX 모듈 스위트 — **[완료]**
+- **실측 결과 (`ubx-cli phase7e-verify`, `tmp/20261231_040924_phase10c`):** `10` 셰이더(`max_pc: 48B`), `429×241→640×360` Dual `0.287 ms`/Native `0.326 ms`, `repeat_golden_ssim: 0.9999999999999997`, `taau_vs_native_ssim: 0.9491`, `rcas_sharpness_ratio: 1.4381`, 토글 델타(`agx_vs_aces: 0.9745`, `tokusatsu_film: 0.9288`, `bokeh_dof: 0.9587`, `outline: 0.8457`, 플래시 클램프 `194.2→151.7 luma`), **VVL `0/0`**.
 - **목표:** 단일 패스 후처리(`lookdev_postfx.comp`)를 독립 토글 가능한 모듈형 Compute `RenderFeature` 체인으로 분해하고 업스케일링 및 영화적·특촬 후처리 전종을 완성합니다.
 - **현행 Haskell 대조:** `LookDevPostFx.hs`가 단일 컴퓨트 셰이더 파라미터 변환만 담당하며 `TAAU`/`RCAS`/`Motion Blur`/`Bokeh DoF`/`Bloom`/`God-Rays`/`Auto-Exposure`/`AgX`/`32³` LUT/`Stylized Outline` 부재.
 - **대상 파일 (`≤ 600 LOC`):** `ubx-render/src/Ubx/Render/{Upscaler.hs, Passes/{TaauRcas.hs, MotionBlur.hs, BokehDof.hs, BloomGodRays.hs, TonemapGrade.hs}}`, `ubx-cli` (`phase7e-verify`), 공용 `shaders/glsl/postfx/{taau_resolve,rcas_hdr,motion_blur,bokeh_dof,bloom_dual_filter,god_rays,auto_exposure,tonemap_grade,stylized_outline,retro_16bit}.comp` (10종 모두 `3f27f99`에 이미 존재, `≤ 48B` PC)
@@ -189,7 +190,8 @@ flowchart LR
   6. Depth+Normal Sobel `Stylized Ink Outline` + 지터 보정 `16-Bit Retro Pixel-Art`(HD 선명도 유지를 위해 기본 OFF) + 특촬 35mm 필름/할레이션/Wang 그레인/광과민성 플래시 감소 클램프 노드(`F1`/`F3` 실시간 토글).
 - **검증 & 테스트 게이트 (`ubx-cli phase7e-verify`):** `0.67x 429×241 → 1.0x 640×360` TAAU+RCAS 대 네이티브 SSIM/선명도(`rcas_sharpness_ratio > 1.0`), 7종 토글 및 필름↔클린 A/B PNG, GPU 타임스탬프 JSON, VVL `0/0`.
 
-#### Phase 7-F: 네이티브 `1.0x` GPU 오버레이(`UI`/`FreeType2` 폰트/`Sprite2D`/`3D DebugWire`) & `Ubx.Runtime.SceneLoader`
+#### Phase 7-F: 네이티브 `1.0x` GPU 오버레이(`UI`/`FreeType2` 폰트/`Sprite2D`/`3D DebugWire`) & `Ubx.Runtime.SceneLoader` — **[완료]**
+- **실측 결과 (`ubx-cli phase7f-verify`, `tmp/20261231_040924_phase10c`):** `4` 셰이더(`max_pc: 96B`), `actors_loaded: 5`, `hfield_indices: 1500`, `did_reload: true`(`reload_generation: 1`), `hud_region_sharpness: 1.034→18.648`, `overlay_delta_ssim: 0.7263`, `debug_wire_vertices: 506`, `0.339 ms` GPU, **VVL `0/0`**.
 - **목표:** 업스케일 블러 없는 `1.0x` 네이티브 오버레이를 완성하고, 코드 하드코딩 0줄로 `.scene`/`.model`/`.matinst` 데이터만으로 씬·지형·한글 HUD·콜리전 와이어를 즉시 구동합니다.
 - **현행 Haskell 대조:** `GraphExec.hs`는 4개 사각 바+1줄 텍스트만 하드코딩해 렌더, `App/Render.hs`는 `officialDlvMeshes` 하드코딩, `AssetDocs`는 파서만 있고 씬 인스턴스화 로더 부재.
 - **대상 파일 (`≤ 600 LOC`):** `ubx-render/src/Ubx/Render/Passes/{UiOverlay.hs, DebugWire.hs}`, `ubx-runtime/src/Ubx/Runtime/SceneLoader.hs`, `ubx-core-schema/src/Ubx/Core/Schema/AssetDocs.hs` (**Additive-Only**), `ubx-cli` (`phase7f-verify`), 공용 `shaders/slang/passes/{sprite_2d,debug_wire}.slang` (4종 모두 `3f27f99`에 이미 존재, `≤ 96B` PC)
@@ -198,7 +200,8 @@ flowchart LR
   2. `SceneLoader`: `VirtualAssetIo` 경유 `.scene` + `.hfield`(렌더 가능 지형 메쉬 + Sim `HeightField` 동시 생성) + `.model` + `.matinst` 로드 → `SimWorld`/`SpatialBvh`/`VkRenderer` 자동 등록 + `AutoCookWatcher` GPU 텍스처/재질/셰이더 라이브 핫리로드.
 - **검증 & 테스트 게이트 (`ubx-cli phase7f-verify`):** 하드코딩 메쉬 경로 0줄로 `.scene` 로드·렌더(`0.67x` 업스케일 중에도 `1.0x` 한글 HUD 선명도 유지), `HotReloadBridge` `reload_generation` 증가 확인, 오프스크린/윈도우 일치, VVL `0/0`.
 
-#### Phase 8-A: `blender_addon_v2` 연동 확인 & Haskell glTF 스킨/분리형·내장 애니 디코더
+#### Phase 8-A: `blender_addon_v2` 연동 확인 & Haskell glTF 스킨/분리형·내장 애니 디코더 — **[완료]**
+- **실측 결과 (`ubx-cli phase8a-verify`, `tmp/20261231_040924_phase10c`):** `rig_bones: 5`, `has_tangents: true`, `max_rest_skin_err: 5.68e-8`, `max_weight_sum_err: 0`, `min_ibm_determinant: 1`, `split_clips_loaded: ["idle","walk","attack_heavy"]`, `embedded_clips_count: 1`, `model_colliders: 2`(`_camera_collision`), `model_sockets: 1`, `animated_bone_delta: 0.1788`.
 - **목표:** 공용 `ubuntunux_asset_manager @ 3f27f99`에 이미 완성된 `blender_addon_v2`(`export_anim.py`, `7/7` PASS) 및 `core_schema/src/anim.rs` 계약과 1:1 호환되는 Haskell 리더/디코더를 완성합니다.
 - **현행 Haskell 대조:** `Gltf.hs`는 정적 멀티-primitive + `JOINTS_0`/`WEIGHTS_0` 정점까지만 파싱하며 `inverseBindMatrices`, 노드 계층, `TANGENT`, 애니메이션 채널(`STEP`/`LINEAR`/`CUBICSPLINE`) 파싱 부재.
 - **대상 파일 (`≤ 600 LOC`):** `ubx-core-schema/src/Ubx/Core/Schema/{Gltf.hs, AnimDocs.hs}` (**Additive-Only**: `BoneDefDto`, `SkeletonData`, `AnimChannelDto`, `AnimEventMarker`, `AnimClipData`), `ubx-core-math/src/Ubx/Core/Math/Coords.hs` (`convertGltfBoneMatrixRhToLh` `F * M * F`, `det > 0`), `ubx-cli` (`phase8a-verify`)
@@ -208,7 +211,8 @@ flowchart LR
   3. 자식 콜라이더(`UCX_/UBX_/USP_/UCP_` + `_camera_collision`), 본 소켓 Empty, `.scene` 전체 TRS/라이트/스폰, `.fx`, `.scenario` 실계층 파서 연동.
 - **검증 & 테스트 게이트 (`ubx-cli phase8a-verify`):** `blender_phase8a_rig_smoke` 출력(리그+공유 클립 3종+내장 1종+콜라이더 2종+소켓 1종+`hit` 구간 마커) → `asset-layers --strict` PASS → Haskell 로더 왕복(`has_tangents: true`, `weight_err ~0`, `min_ibm_det > 0`, `rest_skin_err < 1e-5`).
 
-#### Phase 8-B: Layer 1 고정 틱 결정론 스켈레탈 애니메이션 프레임워크 (`Ubx.Sim.Kits.Anim`)
+#### Phase 8-B: Layer 1 고정 틱 결정론 스켈레탈 애니메이션 프레임워크 (`Ubx.Sim.Kits.Anim`) — **[완료]**
+- **실측 결과 (`ubx-cli phase8b-verify`, `tmp/20261231_040924_phase10c`):** `10,000틱` 쌍둥이 `BLAKE3` 일치(`c0533fdd...`), `ik_foot_error_m: 7.60e-8`, `foot_skate_cm_per_sec: 4.80`, `triggers_fired: 208`, `root_motion_distance_m: 366.62`, `1024×576` `4×3` 필름스트립 PNG, **VVL `0/0`**.
 - **목표:** 애니메이션·소켓·루트모션·이벤트를 Layer 1 시뮬레이션 권위(`IO 0%`, `C FFI 0%`)로 올려 헤드리스/리플레이/렌더가 바이트 단위로 일치하게 합니다.
 - **현행 Haskell 대조:** `Ubx.Render.Skinning`(`61 LOC`)은 Layer 2의 단순 오프셋 계산 유틸일 뿐이며 `SkinnedPipeline.hs`는 단독 2포즈 검증용.
 - **대상 파일 (`≤ 600 LOC`):** `ubx-sim-kits/src/Ubx/Sim/Kits/Anim/{Mod.hs, Skeleton.hs, Clip.hs, Blend.hs, LayerMask.hs, RootMotion.hs, Ik.hs, Notify.hs}` (`Ubx.Render.Skinning`은 소비/재익스포트), `ubx-cli` (`phase8b-verify`)
@@ -219,7 +223,8 @@ flowchart LR
   4. 보간된 `skinMatrices`/`prevSkinMatrices` → `RenderFramePacket` 추출(G-Buffer `RT3 SceneVelocity` 직결).
 - **검증 & 테스트 게이트 (`ubx-cli phase8b-verify`):** GPU 0% `10,000틱` 쌍둥이 `BLAKE3` 일치, `ik_foot_error_m` / `foot_skate_cm_per_sec` 측정, `4×3` 관절/소켓 필름스트립 시각 확인, VVL `0/0`.
 
-#### Phase 8-C: 8-bin SAH `SpatialBvh` · `MotorKinematic` · 3D 본-캡슐 스윕 `HitQuery` · 관절 제한 래그돌
+#### Phase 8-C: 8-bin SAH `SpatialBvh` · `MotorKinematic` · 3D 본-캡슐 스윕 `HitQuery` · 관절 제한 래그돌 — **[완료]**
+- **실측 결과 (`ubx-cli phase8c-verify`, `tmp/20261231_040924_phase10c`):** `512`볼륨 `255`노드 SAH(`8` vs `512` 방문, 브루트포스 일치), `360틱` 낙하·터널링 `0건`·계단 `4`·경사 거부 `180`·벽 슬라이드 `132`, `sweep_hits_registered: 1`, `replay_debug_isolated: true`, `ragdoll_bones: 5` `cosmetic_isolated: true`, **VVL `0/0`**.
 - **목표:** 3D 액션·RPG·FPS 공통 물리 충돌·이동·근접/원거리 타격 판정 코어를 완성합니다(`IO 0%`, `C FFI 0%`).
 - **현행 Haskell 대조:** `Spatial.hs`는 선형 `[BvhEntry]`(`O(N)`), `Motor.hs`는 충돌 없는 등속 이동(`48 LOC`), `Physics.hs`는 5샘플 `sweptSphereHitsAabb`와 관절 제한 없는 질점 PBD.
 - **대상 파일 (`≤ 600 LOC`):** `ubx-sim-kits/src/Ubx/Sim/Kits/{SpatialBvh.hs, MotorKinematic.hs, HitQuery.hs, Physics.hs}`, `ubx-cli` (`phase8c-verify`)
@@ -230,7 +235,8 @@ flowchart LR
   4. 데이터 드리븐 **5+본 각도 제한(`AngX/Y/Z`) 12-iter PBD 래그돌** 전환기.
 - **검증 & 테스트 게이트 (`ubx-cli phase8c-verify`):** 512볼륨 SAH 프루닝(브루트포스 결과 완전 일치), 경사/4단 계단/벽 360틱 코스 낙하·터널링 `0건`, 3D 캡슐 스윕 `replay-debug` 1틱 Diff 및 `DebugWire` 오버레이 시각 확인.
 
-#### Phase 9-A: 범용 액션 타임라인 · 선입력 · `CameraRig` · `NavAgent` · 전술 AI · 가중치 스폰 & 오염 제거
+#### Phase 9-A: 범용 액션 타임라인 · 선입력 · `CameraRig` · `NavAgent` · 전술 AI · 가중치 스폰 & 오염 제거 — **[완료]**
+- **실측 결과 (`ubx-cli phase9a-verify`, `tmp/20261231_040924_phase10c`):** `50×20,000틱`(`1,000,000` 에이전트 틱) 쌍둥이 `BLAKE3` 일치(`9c04b126...`), `fsm_transitions: 327,352`, `spawned_wave_total: 28`, `action_cancel`/`stat_modifier_expired`/`camera_collision_clamped`/`nav_stuck_recoveries` PASS, `ubx-sim-kits` 게임 심볼 `0건`.
 - **목표:** 데이터 주입만으로 구동되는 범용 액션/전술/내비/스폰 프레임워크를 완성하고 `ubx-sim-kits` 내 게임 특화 심볼을 0%로 정리합니다.
 - **현행 Haskell 대조:** `AgentAi.hs`(`101 LOC`)에 `smCityDamagePct`/`GoalCombine`, `ScenarioCoop.hs`에 `cibCombineReady` 오염 잔존.
 - **대상 파일 (`≤ 600 LOC`):** `ubx-sim-kits/src/Ubx/Sim/Kits/{ActionTimeline.hs, InputBuffer.hs, StatModifier.hs, CameraRig.hs, NavAgent.hs, TacticalAi.hs, SpawnDirector.hs, AgentAi.hs, ScenarioCoop.hs}`, `ubx-cli` (`phase9a-verify`)
@@ -242,7 +248,8 @@ flowchart LR
   5. `AgentAi.hs`(`smCityDamagePct`/`GoalCombine`), `ScenarioCoop.hs`(`cibCombineReady`) 게임 심볼 제거 → `dlv-domain` 이관.
 - **검증 & 테스트 게이트 (`ubx-cli phase9a-verify`):** `50 에이전트 × 20,000틱` 쌍둥이 `BLAKE3` 일치, `ubx-sim-kits` 내 특정 게임/라이프심 심볼 `0건`, `Data Atlas`/`studio_web` 테이블 노출 확인.
 
-#### Phase 9-B: `CosmeticWorld` GPU 파티클/리본 트레일 & `SDL.Audio`·`SDL.Input.GameController` 실 디바이스 IO·UI 상호작용
+#### Phase 9-B: `CosmeticWorld` GPU 파티클/리본 트레일 & `SDL.Audio`·`SDL.Input.GameController` 실 디바이스 IO·UI 상호작용 — **[완료]**
+- **실측 결과 (`ubx-cli phase9b-verify`, `tmp/20261231_040924_phase10c`):** `3` 셰이더(`max_pc: 64B`), `fx_burst_count_on: 24`/`off: 0`, `gpu_particles_uploaded: 56`, `ribbon_vertices_uploaded: 102`, `fx_delta_ssim: 0.9492`, `repeat_golden_ssim: 1.0`, `fx_audio_sim_isolated: true`, `audio_ogg_vfs_loaded: 3`, `audio_rms: 0.6895`, `voices_stolen: 11`, `bgm_crossfaded: true`, `impact_sync_max_delta_ms: 0`, `input_aggregator_ok`/`ui_click_ok`/`l10n_ko_ok: true`, `audit_audio.py 4/4` PASS, **VVL `0/0`**.
 - **목표:** 시뮬레이션 결정론 오염 `0%`로 GPU VFX, 실 오디오 스트리밍 출력, 실 게임패드/마우스 입력, 실사용 UI를 연결합니다.
 - **현행 Haskell 대조:** `App/Audio.hs`의 `SDL.openAudioDevice` 콜백이 no-op(`\_ _ -> pure ()`)이며 `110Hz` 더미 사인 사용, `App/Loop.hs`가 키보드 전용 폴링, GPU 파티클/리본 트레일 부재.
 - **대상 파일 (`≤ 600 LOC`):** `ubx-sim-world/src/Ubx/Sim/Schedule.hs`, `ubx-render/src/Ubx/Render/Passes/ParticlesFx.hs`, 공용 `shaders/{glsl/fx/particle_sim.comp, slang/passes/fx_translucent.slang}` (`3f27f99`에 이미 존재, `≤ 64B` PC), `ubx-runtime/src/Ubx/Runtime/{AudioDevice.hs, InputDevices.hs}`, `ubx-sim-kits/src/Ubx/Sim/Kits/{UiCore.hs, L10n.hs}`, `ubx-cli` (`phase9b-verify`)
@@ -253,7 +260,8 @@ flowchart LR
   4. `UiCore` `UiPointerAction` 호버/클릭 디스패치, 한/영/CJK 줄바꿈, 폴백 안전 `L10nCatalog`(EN/KR).
 - **검증 & 테스트 게이트 (`ubx-cli phase9b-verify`):** FX/오디오 ON vs OFF 간 `SimWorld` `BLAKE3` 완전 일치, 256파티클+리본 정점 GPU 타이밍 & `fx_delta_ssim`, 보이스 스틸링/BGM 크로스페이드/`ImpactSync ≤ 16.67~33ms`, `audit_audio.py` PASS, VVL `0/0`.
 
-#### Phase 9-C: `.scenario` v2 실행기 · 버전 관대형 `PersistenceStore` · 인게임 `DebugConsoleOverlay` · `PipelinedTwoFrameRing`
+#### Phase 9-C: `.scenario` v2 실행기 · 버전 관대형 `PersistenceStore` · 인게임 `DebugConsoleOverlay` · `PipelinedTwoFrameRing` — **[완료]**
+- **실측 결과 (`ubx-cli phase9c-verify`, `tmp/20261231_040924_phase10c`):** `scenario_cues_fired: 2`, `scenario_saw_hard_cut`/`scenario_input_blocked_during_cutscene`/`scenario_handover_to_gameplay`/`ep01_scenario_ok: true`, `save_v1/v3/checksum/tamper/options` PASS, `console_commands_verified: true`(`2` quads/`7` labels), `PipelinedTwoFrameRing` `120`프레임·데드락 `0`·`0.0098 ms` GPU, **VVL `0/0`**.
 - **목표:** 컷신 연출, 영속 저장, 실시간 디버깅, 멀티스레드 파이프라이닝 런타임 셸을 마감합니다.
 - **대상 파일 (`≤ 600 LOC`):** `ubx-sim-kits/src/Ubx/Sim/Kits/ScenarioCoop.hs`, `ubx-runtime/src/Ubx/Runtime/{Persistence.hs, ConsoleOverlay.hs, Runner.hs, RunnerTypes.hs}`, `ubx-cli` (`phase9c-verify`)
 - **구현 항목:**
@@ -263,7 +271,8 @@ flowchart LR
   4. `Runner.hs` 내 `DeterministicLockstep`과 병행하는 선택형 `PipelinedTwoFrameRing` 멀티스레드 모드(`Sim Thread ↔ StorableFrameRing ↔ Render Thread`).
 - **검증 & 테스트 게이트 (`ubx-cli phase9c-verify`):** 컷신→플레이 `ControlMode` 인계, 구 v1/미래 v3/변조/옵션 세이브 테스트, 콘솔 왕복, `2-Frame Ring` 120프레임 데드락 `0건` · VVL `0/0`.
 
-#### Phase 10-A: 최소 레퍼런스 샌드박스 CLI 종단 게이트 (`dlv-cli phase10-sandbox`)
+#### Phase 10-A: 최소 레퍼런스 샌드박스 CLI 종단 게이트 (`dlv-cli phase10-sandbox`) — **[완료]**
+- **실측 결과 (`dlv-cli phase10-sandbox`, `tmp/20261231_040924_phase10c`):** `ok: true`, `actors_loaded: 5`, `audio_banks_loaded: 4`, `audio_rms_nonzero: true`, `cutscene_handed_over: true`, `determinism_isolated: true`, `hits_landed: 7`, `boss_hp_after: 0`, `impact_sync_max_ms: 0`, `foot_skate_cm_per_sec: 0`, `input_buffer_len: 2`, `console_verified`/`persistence_verified`/`watchdog_passed: true`, `vfx_particle_count: 60`, `vfx_ribbon_vertices: 204`, `vfx_delta_ssim: 0.9454`, `vfx_gpu_ms: 0.365 ms`, **VVL `0/0`**.
 - **목표:** 전체 엔진·범용 `ubx-sim-kits` 프레임워크·제작 파이프라인을 **무-하드코딩 최소 1v1 샌드박스(`tyranno_lancer` + `kaiju_bargas`)**로 종단 검증합니다.
 - **대상 파일 (`≤ 600 LOC`):** `dino-lancer-v/packages/dlv-domain/src/DLV/Domain/Sandbox.hs`, `dino-lancer-v/packages/dlv-cli/src/Phase10Cmd.hs`
 - **구현 항목:** `openProjectVfs "."` 경유 `.scene`/`.hfield`/리깅 `tyranno_lancer`(공유 클립 3종)+무장 소켓+`kaiju_bargas`+`.fx`+`.scenario`+`.bank` 로드 → `Anim` + SAH `SpatialBvh` + `MotorKinematic` + 3D `HitQuery` + `CameraRig`(`CameraCutInputHold`) + `TacticalAi` + GPU 파티클/리본 + `1.0x` 한글 오버레이 + `AudioDevice`/`InputDevices`/`DebugConsoleOverlay`/`PersistenceStore`/`Watchdog` 전 기능 동시 관통.
@@ -278,7 +287,8 @@ flowchart LR
   3. `ubx-cli ultra-verify`에서 8×8 블록 평균 휘도 `MSSIM` + `MAD`/`max_delta`로 핵심·추가 토글 델타, Hi-Z 컬링, `1.0x`/`0.67x` Dual-Res, AOV PNG, **VVL `0/0`**을 검증합니다.
 - **검증 결과:** `ubx-cli ultra-verify`, `dlv-app --mode headless --showcase-ultra`, `verify_engine.py`, `./run_test.sh --profile quick --static` 전 항목 PASS (**VVL `0/0`**). *(본편 라이브 훅·`deploy.py` 통합은 `Phase 10-C` 범위)*
 
-#### Phase 10-C: `dlv-app` Phase 10 풀스택 실전 통합 · 런타임 확장 훅 & `deploy.py` 동결 (`cb9c137`/`abb9e6e` 대칭 — **즉시 본편 제작 돌입 완료선**)
+#### Phase 10-C: `dlv-app` Phase 10 풀스택 실전 통합 · 런타임 확장 훅 & `deploy.py` 동결 (`cb9c137`/`abb9e6e` 대칭 — **즉시 본편 제작 돌입 완료선**) — **[완료]**
+- **실측 결과 (`tmp/20261231_040924_phase10c`, `deploy.py --platforms auto --verify-unzip`):** `216 .hs / 49,654 LOC`(`max 598`), `9 suites / 86 tests`, `./run_test.sh --profile full --static` **`53/53 PASS`**, `verify_engine.py` **`16/16 PASS`**, `audit_audio.py 4/4` PASS; `dlv-app` 컷신(`hiz_culled: 2`, `audio_peak: 0.647`, `postfx_film_vs_clean_ssim: 0.8919`)·전투(`hits_landed: 9`, `boss_hp: 0`, `OutcomeVictory`, `postfx_film_vs_clean_ssim: 0.9285`) PNG 확인, Ep.1 `325`프레임 `ZoneCompleted`/`OutcomeVictory` **`177.5 fps`**(`0.726 ms` GPU, `gc_elapsed_ms: 14.16 ms`), `dist/DinoLancerV.zip`(`23,393,717 B`, `root_spv=2`, `full_gfx_spv=81`, `shader_source == "precompiled_spirv"`, `full_graphics_enabled == True`, `phase10_stack_active == True`, **VVL `0/0`**).
 - **목표:** `Phase 10-A` 검증 기능 전체를 실제 실행 앱 `dlv-app`에 기본 통합하고, 범용 엔진 확장 훅을 개방해 **코드 수정 없이 에셋/시나리오 추가만으로 곧바로 본편 제작에 들어갈 수 있는 상태**를 완료합니다.
 - **대상 파일 (`≤ 600 LOC`):** `ubx-runtime/src/Ubx/Runtime/{RunnerTypes.hs, Runner.hs}`, `ubx-render/src/Ubx/Render/Vk/FullGfxRuntime.hs`, `dino-lancer-v/packages/dlv-app/src/App/{SceneAssets.hs, HudAndIo.hs, Loop.hs, Render.hs, Audio.hs, Live.hs}`, `dino-lancer-v/deploy.py`
 - **구현 항목:**

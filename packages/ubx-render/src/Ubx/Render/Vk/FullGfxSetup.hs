@@ -5,6 +5,7 @@
 module Ubx.Render.Vk.FullGfxSetup
   ( FullGfxHandles (..)
   , createFullGfxHandles
+  , createFullGfxHandlesWithTerrain
   , destroyFullGfxHandles
   )
 where
@@ -13,6 +14,7 @@ import Control.Monad (forM_)
 import Data.Bits ((.|.))
 import Data.Vector qualified as V
 import Data.Word (Word32)
+import Ubx.Render.MeshAssets (LoadedMeshData)
 import Ubx.Render.Phase7bShaders (Phase7bCoreBinaries (..))
 import Ubx.Render.Phase7cShaders (Phase7cCoreBinaries (..))
 import Ubx.Render.Phase7dShaders (Phase7dCoreBinaries (..))
@@ -41,7 +43,7 @@ import Ubx.Render.Vk.FullGfxHandles
   , loadGBufPairOrStd
   , makeSampler
   )
-import Ubx.Render.Vk.FullGfxMeshes (buildProceduralTextures, uploadShowcaseMeshes)
+import Ubx.Render.Vk.FullGfxMeshes (buildProceduralTextures, uploadShowcaseMeshesWithTerrain)
 import Ubx.Render.Vk.FullGfxTypes (GpuImageMipChain (..))
 import Ubx.Render.Vk.GBufferTargets
   ( GBufferTargets (..)
@@ -79,7 +81,21 @@ createFullGfxHandles ::
   Vk.Format ->
   UltraShaderBundle ->
   IO FullGfxHandles
-createFullGfxHandles ctx ownsCtx projectRoot dispW dispH rawScale presentFmt sh = do
+createFullGfxHandles ctx ownsCtx projectRoot dispW dispH rawScale presentFmt sh =
+  createFullGfxHandlesWithTerrain ctx ownsCtx projectRoot dispW dispH rawScale presentFmt sh Nothing
+
+createFullGfxHandlesWithTerrain ::
+  VkContext ->
+  Bool ->
+  FilePath ->
+  Word32 ->
+  Word32 ->
+  Float ->
+  Vk.Format ->
+  UltraShaderBundle ->
+  Maybe LoadedMeshData ->
+  IO FullGfxHandles
+createFullGfxHandlesWithTerrain ctx ownsCtx projectRoot dispW dispH rawScale presentFmt sh mTerrain = do
   let dev = ctx.vcDevice
       sc = max 0.5 (min 1.0 rawScale)
       intW = max 64 (round (fromIntegral (max 64 dispW) * sc))
@@ -100,7 +116,7 @@ createFullGfxHandles ctx ownsCtx projectRoot dispW dispH rawScale presentFmt sh 
   repSmp <- makeSampler dev Vk.FILTER_LINEAR Vk.SAMPLER_ADDRESS_MODE_REPEAT
 
   arena <- createGeometryArena ctx 131072 393216
-  meshes <- uploadShowcaseMeshes ctx projectRoot arena
+  meshes <- uploadShowcaseMeshesWithTerrain ctx projectRoot mTerrain arena
   bindless <- createGlobalBindlessTable ctx 512 128 256
   forM_ buildProceduralTextures $ \(tw, th, bytes) ->
     registerBindlessTexture ctx bindless tw th bytes
@@ -108,18 +124,21 @@ createFullGfxHandles ctx ownsCtx projectRoot dispW dispH rawScale presentFmt sh 
   gbuf <- createGBufferTargets ctx intW intH
   triPair <-
     loadGBufPairOrStd
+      sh.usbSpirvDir
       projectRoot
       "gbuffer_triplanar"
       "slang/passes/gbuffer_triplanar.slang"
       sh.usbP7b.p7bStandard
   landPair <-
     loadGBufPairOrStd
+      sh.usbSpirvDir
       projectRoot
       "gbuffer_landscape_cdlod"
       "slang/passes/gbuffer_landscape_cdlod.slang"
       sh.usbP7b.p7bStandard
   facePair <-
     loadGBufPairOrStd
+      sh.usbSpirvDir
       projectRoot
       "gbuffer_character_face"
       "slang/passes/gbuffer_character_face.slang"
