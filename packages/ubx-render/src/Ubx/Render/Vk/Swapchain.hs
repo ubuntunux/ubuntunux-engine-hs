@@ -7,6 +7,7 @@ module Ubx.Render.Vk.Swapchain
   , createWindowedRenderer
   , createWindowedRendererWithMode
   , toggleWindowBorderless
+  , windowedExtentWH
   , attachWindowedMeshCache
   , renderWindowedFrame
   , renderWindowedFrameWithRg
@@ -76,6 +77,11 @@ data VkWindowedRenderer = VkWindowedRenderer
 
 attachWindowedMeshCache :: VkWindowedRenderer -> GpuMeshCache -> IO ()
 attachWindowedMeshCache r mc = writeIORef r.vwrMeshCache (Just mc)
+
+windowedExtentWH :: VkWindowedRenderer -> (Word32, Word32)
+windowedExtentWH r =
+  let Vk.Extent2D ew eh = r.vwrExtent
+   in (ew, eh)
 
 createWindowedRenderer ::
   RendererConfig ->
