@@ -112,6 +112,10 @@ data GraphicsOptionsConfig = GraphicsOptionsConfig
   , gocEnableRetro16Bit :: !Bool
   , gocTonemap :: !Text
   , gocLutPreset :: !Text
+  , gocWindowMode :: !Text
+  , gocMonitorIndex :: !(Maybe Int)
+  , gocExposure :: !Float
+  , gocHalfLambert :: !Bool
   }
   deriving stock (Eq, Show, Generic)
 
@@ -130,10 +134,14 @@ defaultGraphicsOptionsConfig =
     True
     True
     True
-    True
+    False
     False
     "agx_punchy"
-    "vibrant"
+    "neutral"
+    "borderless"
+    Nothing
+    0.90
+    True
 
 instance ToJSON GraphicsOptionsConfig where
   toJSON g =
@@ -154,6 +162,10 @@ instance ToJSON GraphicsOptionsConfig where
       , "enable_retro_16bit" .= g.gocEnableRetro16Bit
       , "tonemap" .= g.gocTonemap
       , "lut_preset" .= g.gocLutPreset
+      , "window_mode" .= g.gocWindowMode
+      , "monitor_index" .= g.gocMonitorIndex
+      , "exposure" .= g.gocExposure
+      , "half_lambert" .= g.gocHalfLambert
       ]
 
 instance FromJSON GraphicsOptionsConfig where
@@ -171,10 +183,14 @@ instance FromJSON GraphicsOptionsConfig where
       <*> o .:? "enable_bloom" .!= True
       <*> o .:? "enable_dof" .!= True
       <*> o .:? "enable_motion_blur" .!= True
-      <*> o .:? "enable_outline" .!= True
+      <*> o .:? "enable_outline" .!= False
       <*> o .:? "enable_retro_16bit" .!= False
       <*> o .:? "tonemap" .!= "agx_punchy"
-      <*> o .:? "lut_preset" .!= "vibrant"
+      <*> o .:? "lut_preset" .!= "neutral"
+      <*> o .:? "window_mode" .!= "borderless"
+      <*> o .:? "monitor_index"
+      <*> o .:? "exposure" .!= 0.90
+      <*> o .:? "half_lambert" .!= True
 
 extractUnknowns :: Set Text -> KM.KeyMap Value -> Map Text Value
 extractUnknowns known =
@@ -213,11 +229,11 @@ defaultUserOptionsConfig =
     0.65
     0.8
     0.0025
-    0.67
+    1.0
     UpscalerTaauRcas
-    True
-    1280
-    720
+    False
+    1920
+    1080
     defaultGraphicsOptionsConfig
     Map.empty
 

@@ -160,7 +160,7 @@ buildUltraLightingUbo fi csm intW intH =
         , uluCsmTexelSizes = take4Float csm.tsccWorldTexelSizes
         , uluDpsmPosRad = take4Vec4 (extractDpsmLights fi)
         , uluSunDirIntensity = Vec4 fi.sfiSunDir.v3x fi.sfiSunDir.v3y fi.sfiSunDir.v3z 2.65
-        , uluSunColorExposure = Vec4 1.0 0.95 0.84 1.0
+        , uluSunColorExposure = Vec4 1.25 1.18 1.06 1.0
         , uluMoonDirIntensity = Vec4 fi.sfiMoonDir.v3x fi.sfiMoonDir.v3y fi.sfiMoonDir.v3z 0.22
         , uluMoonColorIbl = Vec4 0.45 0.58 0.88 0.45
         , uluScreenSizeInv = Vec4 iw ih (1.0 / iw) (1.0 / ih)
@@ -201,9 +201,9 @@ buildFroxelUltraUbo fi csm hasHistory =
         , fuuDpsmPosRad = take4Vec4 (extractDpsmLights fi)
         , fuuSunDirDensity =
             Vec4 fi.sfiSunDir.v3x fi.sfiSunDir.v3y fi.sfiSunDir.v3z opts.uroFogDensity
-        , fuuSunColorG = Vec4 1.0 0.90 0.72 0.62
+        , fuuSunColorG = Vec4 1.25 1.18 1.06 0.65
         , fuuMoonDirTemporal = Vec4 fi.sfiMoonDir.v3x fi.sfiMoonDir.v3y fi.sfiMoonDir.v3z 0.35
-        , fuuFogParams = Vec4 1.35 110.0 fi.sfiTimeSec (if fogOn then 1.0 else 0.0)
+        , fuuFogParams = Vec4 1.0 160.0 fi.sfiTimeSec (if fogOn then 1.0 else 0.0)
         , fuuCounts =
             ( fromIntegral (min 32 (length fi.sfiLights))
             , opts.uroCsmCascades
@@ -221,15 +221,15 @@ buildSkyCompositeUniform fi intW intH =
   let opts = fi.sfiOptions
       iw = fromIntegral (max 1 intW) :: Float
       ih = fromIntegral (max 1 intH) :: Float
-      clouds = if opts.uroEnableClouds then 0.78 else 0.0
+      clouds = if opts.uroEnableClouds then opts.uroCloudCoverage else 0.0
       fogOn = if opts.uroEnableVolumetricFog then 1.0 else 0.0
    in SkyCompositeUniform
         { scuInvViewProjCamRel = fi.sfiInvViewProjCamRel
         , scuSunDirIntensity = Vec4 fi.sfiSunDir.v3x fi.sfiSunDir.v3y fi.sfiSunDir.v3z 1.45
-        , scuMoonDirIntensity = Vec4 fi.sfiMoonDir.v3x fi.sfiMoonDir.v3y fi.sfiMoonDir.v3z 0.25
+        , scuMoonDirIntensity = Vec4 fi.sfiMoonDir.v3x fi.sfiMoonDir.v3y fi.sfiMoonDir.v3z 0.35
         , scuSkyParams = Vec4 clouds opts.uroExposure fi.sfiTimeSec fogOn
         , scuScreenSizeInv = Vec4 iw ih (1.0 / iw) (1.0 / ih)
-        , scuCameraParams = Vec4 0.2 140.0 0.008 0.76
+        , scuCameraParams = Vec4 0.2 200000.0 0.0020 0.76
         }
 
 buildInstanceDataList ::

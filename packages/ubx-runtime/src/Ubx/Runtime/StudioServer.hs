@@ -260,7 +260,9 @@ encodeWsTextFrame payload =
         | len < 126 = BS.pack [0x81, fromIntegral len]
         | len < 65536 =
             BS.pack [0x81, 126, fromIntegral (len `div` 256), fromIntegral (len `mod` 256)]
-        | otherwise = BS.pack [0x81, 126, 255, 255]
+        | otherwise =
+            let u64 = fromIntegral len :: Integer
+             in BS.pack ([0x81, 127] <> [fromIntegral ((u64 `div` (256 ^ i)) `mod` 256) | i <- [7 :: Int, 6 .. 0]])
    in hdr <> payload
 
 -- RFC 6455 masked client text frame encoding (used by self-test).
@@ -301,11 +303,18 @@ recvWsFrame sock = do
       len <-
         if len7 < 126
           then pure len7
-          else do
-            ext <- readExact sock 2
-            if BS.length ext < 2
-              then pure 0
-              else pure (fromIntegral (BS.index ext 0) * 256 + fromIntegral (BS.index ext 1))
+          else
+            if len7 == 126
+              then do
+                ext <- readExact sock 2
+                if BS.length ext < 2
+                  then pure 0
+                  else pure (fromIntegral (BS.index ext 0) * 256 + fromIntegral (BS.index ext 1))
+              else do
+                ext <- readExact sock 8
+                if BS.length ext < 8
+                  then pure 0
+                  else pure (BS.foldl' (\acc b -> acc * 256 + fromIntegral b) 0 ext)
       maskKey <- if isMasked then readExact sock 4 else pure BS.empty
       raw <- readExact sock len
       let payload =

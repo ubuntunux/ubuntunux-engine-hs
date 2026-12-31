@@ -201,6 +201,12 @@ data UltraRenderOptions = UltraRenderOptions
   , uroLutPreset :: !ColorGradeLutPreset
   , uroLutStrength :: !Float
   , uroReduceFlash :: !Bool
+  , uroTimeOfDayHours :: !Float
+  , uroMoonPhase :: !Float
+  , uroEclipseProgress :: !Float
+  , uroCloudCoverage :: !Float
+  , uroRainIntensity :: !Float
+  , uroWetness :: !Float
   }
   deriving stock (Eq, Show, Generic)
 
@@ -243,16 +249,22 @@ stoneAgeUltraDefaults =
     , uroDebugAov = AovFinal
     , uroShowHud = True
     , uroShowDebugWire = True
-    , uroExposure = 0.85
-    , uroBloomIntensity = 0.95
+    , uroExposure = 0.90
+    , uroBloomIntensity = 0.35
     , uroGodRaysIntensity = 0.52
-    , uroDofIntensity = 0.55
+    , uroDofIntensity = 0.35
     , uroMotionBlurIntensity = 1.0
-    , uroFogDensity = 0.0042
+    , uroFogDensity = 0.0020
     , uroEnableRcas = True
-    , uroLutPreset = LutFilmic
-    , uroLutStrength = 0.55
+    , uroLutPreset = LutNeutral
+    , uroLutStrength = 0.0
     , uroReduceFlash = False
+    , uroTimeOfDayHours = 10.5
+    , uroMoonPhase = 0.5
+    , uroEclipseProgress = 2.0
+    , uroCloudCoverage = 0.58
+    , uroRainIntensity = 0.0
+    , uroWetness = 0.0
     }
 
 applyUltraPreset :: RenderQualityPreset -> UltraRenderOptions -> UltraRenderOptions

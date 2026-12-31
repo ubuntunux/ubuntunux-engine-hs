@@ -346,14 +346,16 @@ stepShowcaseDirector dtRaw dispW dispH inp st =
             )
           else (0.0, 0.0)
       Mat4 pc0 pc1 pc2 pc3 = projBase
+      sunAng :: Float
       proj = Mat4 pc0 pc1 (Vec4 (pc2.v4x + jx) (pc2.v4y + jy) pc2.v4z pc2.v4w) pc3
       invProj = fromMaybe mat4Identity (mat4Inverse proj)
       viewCamRel = lookAtLh (Vec3 0 0 0) fwd (Vec3 0 1 0)
       vp = mat4Mul proj viewCamRel
       invVp = fromMaybe mat4Identity (mat4Inverse vp)
       prevVp = if st.sdsFrameIndex == 0 then vp else st.sdsPrevViewProjCamRel
-      sunDir = safeNormalize (Vec3 0.62 0.44 0.65)
-      moonDir = safeNormalize (Vec3 (-0.45) 0.55 (-0.70))
+      sunAng = ((opts.uroTimeOfDayHours - 6.0) / 12.0) * pi
+      sunDir = safeNormalize (Vec3 (cos sunAng * 0.48) (sin sunAng) (0.34 + 0.14 * cos sunAng))
+      moonDir = safeNormalize (Vec3 (-(sunDir.v3x)) (-(sunDir.v3y)) (-(sunDir.v3z)))
 
       prevCamPos = if st.sdsFrameIndex == 0 then camPos else st.sdsCameraPos
       mkStd mesh wPos sc yawO pPos matIdx castS =

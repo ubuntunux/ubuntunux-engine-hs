@@ -456,4 +456,31 @@ main =
               assertBool "saw hard cut" sawCut
               assertBool "input blocked during cutscene" blockedOk
               assertBool "handed over to gameplay" handed
+      , testCase "UiWidgets StoneAge componentized widgets & layout metrics" $ do
+          let th = defaultUiWidgetTheme
+              sv0 = newScrollView "s" (10, 20, 300, 200) 600
+              sv1 = scrollByWheel (-100) sv0
+              (ty, thPx) = computeScrollbarYMetrics sv1
+          assertBool "scroll offset clamped" (sv1.svOffsetY > 0 && sv1.svOffsetY <= 400)
+          assertBool "scrollbar thumb valid" (thPx >= 24 && ty > 0)
+          length (emitScrollViewQuads sv1 th 10) @?= 3
+          let tc = newTabContainer "t" ["A", "B", "C"]
+          hitTestTabBar (0, 0, 300, 40) 150 20 tc @?= Just 1
+          length (emitTabBarQuads tc.tcBar (0, 0, 300, 40) th 12) @?= 3
+          let pm0 = newPopupModal "m" "Title" (100, 100, 400, 300)
+              pm1 = openModal pm0
+          length (emitPopupModalQuads pm0 (1280, 720) th 5) @?= 0
+          length (emitPopupModalQuads pm1 (1280, 720) th 5) @?= 2
+          length (emitPopupModalQuads (closeModal pm1) (1280, 720) th 5) @?= 0
+          let sl = setSliderValue 0.75 (Slider "sl" 0 1 0.2)
+          assertBool "slider norm" (abs (sliderNormalized sl - 0.75) < 1e-4)
+          length (emitSliderQuads sl (0, 0, 200, 14) th 20) @?= 3
+          length (emitToggleQuads (ToggleSwitch "tg" True) (0, 0, 56, 26) th 20) @?= 2
+          selectedDropdownLabel (DropdownComboBox "dd" ["AgX", "ACES"] 1) @?= Just "ACES"
+          length (emitStatusBarQuads (StatusBar "sb" 0.5 (0, 1, 0, 1)) (0, 0, 100, 12) th 20) @?= 2
+          let q1 = pushToast "hi" 1.0 (ToastQueue [])
+              q2 = tickToasts 0.6 q1
+              q3 = tickToasts 0.6 q2
+          length q2.tqItems @?= 1
+          length q3.tqItems @?= 0
       ]

@@ -45,11 +45,13 @@ import Ubx.Render.Vk.ParticlesOverlayPass
   , recordParticlesComputeAndDraw
   , recordPresentSrgb
   )
+import Ubx.Render.Vk.ParticlesOverlayTypes (ParticlesOverlayResources (..))
 import Ubx.Render.Vk.PostFxRecord (recordBuildSceneColorMips, recordPostFxUltraChain)
 import Ubx.Render.Vk.PostFxSetup (PostFxResources (..), hdrMip0View)
 import Ubx.Render.Vk.Resources (GpuBuffer (..), GpuImage (..))
 import Ubx.Render.Vk.ShadowAtlasPass (recordShadowAtlasPasses)
 import Ubx.Render.Vk.Transfer (cmdBufferBarrier2)
+import Ubx.Render.Vk.UiComponentPipe (recordUiComponents)
 import Ubx.Render.Vk.VolumeImage (GpuImage3D (..))
 import Vulkan.CStruct.Extends (SomeStruct (..))
 import Vulkan.Core10 qualified as Vk
@@ -128,7 +130,7 @@ recordFullGfxUltraFrame cmd h fi lutsBaked output = do
   stamp cmd h.fghQueryPool 4
 
   -- 11. Bruneton Multi-Scattering Sky/Clouds -> OpaqueCopy -> Ultra Ocean/Waterfall -> FX/Particles -> Mips
-  recordAtmoAndTranslucent cmd h stdCount otherDraws
+  recordAtmoAndTranslucent cmd h fi stdCount otherDraws
   recordParticlesComputeAndDraw
     cmd
     h.fghParticlesOverlay
@@ -158,8 +160,17 @@ recordFullGfxUltraFrame cmd h fi lutsBaked output = do
   recordPostFxUltraChain cmd h.fghPostFx sunUv jitter opts
   stamp cmd h.fghQueryPool 6
 
-  -- 13. 1.0x Native Overlays (3D DebugWire + Korean HUD + Live AOV Inspector) -> Present
+  -- 13. 1.0x Native Overlays (3D DebugWire + Componentized UI + Korean HUD + Live AOV Inspector) -> Present
   when (opts.uroDebugAov /= AovFinal) (recordAovOverlayIntoLdr cmd h opts.uroDebugAov)
+  (uiQuads, uiLabels) <- readIORef h.fghUiPending
+  recordUiComponents
+    h.fghCtx
+    cmd
+    h.fghUiComp
+    h.fghParticlesOverlay.porFontAtlas
+    h.fghPostFx.pfrLdrFinal
+    uiQuads
+    uiLabels
   recordNative1xOverlay
     h.fghCtx
     cmd

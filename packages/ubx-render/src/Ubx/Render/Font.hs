@@ -7,6 +7,8 @@
 module Ubx.Render.Font
   ( GlyphBitmap (..)
   , FontAtlas (..)
+  , ExtractedFontMeta (..)
+  , stoneagePerceptualAlphaLut
   , defaultKoreanFontPath
   , buildTextFontAtlas
   , rasterizeKoreanTextAtlas
@@ -14,6 +16,7 @@ module Ubx.Render.Font
   )
 where
 
+import Data.Aeson (FromJSON (..), withObject, (.!=), (.:), (.:?))
 import Data.Char (ord)
 import Data.Map.Strict (Map)
 import Data.Map.Strict qualified as Map
@@ -72,6 +75,34 @@ data FontAtlas = FontAtlas
   }
   deriving stock (Eq, Show)
 
+-- | Metadata schema emitted by shared `tools/font/extract_font.py` (`.fontmeta.json`).
+data ExtractedFontMeta = ExtractedFontMeta
+  { efmFontName :: !Text
+  , efmAtlasWidth :: !Int
+  , efmAtlasHeight :: !Int
+  , efmPixelHeight :: !Int
+  , efmGlyphCount :: !Int
+  }
+  deriving stock (Eq, Show)
+
+instance FromJSON ExtractedFontMeta where
+  parseJSON = withObject "ExtractedFontMeta" $ \o ->
+    ExtractedFontMeta
+      <$> o .:? "font_name" .!= "extracted"
+      <*> o .: "atlas_width"
+      <*> o .: "atlas_height"
+      <*> o .: "pixel_height"
+      <*> o .:? "glyph_count" .!= 0
+
+-- | StoneAge perceptual alpha ramp (`gamma=0.90`, `contrast=0.45`) for `R8_UNORM` atlases.
+stoneagePerceptualAlphaLut :: Float -> Float -> VS.Vector Word8
+stoneagePerceptualAlphaLut gamma contrast =
+  VS.generate 256 $ \i ->
+    let a = fromIntegral i / 255.0 :: Float
+        g = a ** gamma
+        c = max 0.0 (min 1.0 ((g - 0.5) * (1.0 + contrast) + 0.5))
+     in round (c * 255.0)
+
 defaultKoreanFontPath :: FilePath
 defaultKoreanFontPath = "/usr/share/fonts/opentype/noto/NotoSansCJK-Medium.ttc"
 
@@ -83,7 +114,11 @@ resolveKoreanFontPath explicitPath = do
   let candidates =
         [explicitPath | not (null explicitPath)]
           <> [p | Just p <- [mEnv], not (null p)]
-          <> [ "assets/fonts/engine/NotoSansKR-Medium.ttf"
+          <> [ "assets/fonts/Pretendard-Regular.ttf"
+             , "ubuntunux-engine-hs/assets/fonts/Pretendard-Regular.ttf"
+             , "assets/fonts/D2Coding-Regular.ttf"
+             , "ubuntunux-engine-hs/assets/fonts/D2Coding-Regular.ttf"
+             , "assets/fonts/engine/NotoSansKR-Medium.ttf"
              , "ubuntunux-engine-hs/assets/fonts/engine/NotoSansKR-Medium.ttf"
              , "/usr/share/fonts/opentype/noto/NotoSansCJK-Medium.ttc"
              , "/usr/share/fonts/truetype/noto/NotoSansKR-Regular.ttf"

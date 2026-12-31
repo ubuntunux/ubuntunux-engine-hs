@@ -17,7 +17,7 @@ import Test.Tasty
 import Test.Tasty.HUnit
 import Ubx.Core.Ids (blake3Hex)
 import Ubx.Core.Math (Vec3 (..))
-import Ubx.Core.Schema (inMemoryAssetIo)
+import Ubx.Core.Schema (VirtualAssetIo (..), inMemoryAssetIo)
 import Ubx.Runtime
 import Ubx.Sim.World (defaultSimConfig, emptySimWorld)
 
@@ -321,4 +321,38 @@ main =
           summ.rrsFramesRendered @?= 1
           summ.rrsTicksSimulated @?= 1
           summ.rrsHotReloads @?= 1
+      , testCase "Display monitor selection, Borderless Fullscreen defaults & AssetLayer override" $ do
+          parseWindowMode "borderless" @?= Just FullScreenBorderless
+          parseWindowMode "windowed" @?= Just Windowed
+          parseWindowMode "exclusive" @?= Just FullScreenExclusive
+          toggleBorderlessMode FullScreenBorderless @?= Windowed
+          toggleBorderlessMode Windowed @?= FullScreenBorderless
+          let mons = [MonitorRect 0 1920 0 1920 1080, MonitorRect 1 0 0 2560 1440]
+          fmap (.mrIndex) (resolveTargetMonitor Nothing mons) @?= Just 1
+          fmap (.mrIndex) (resolveTargetMonitor (Just 0) mons) @?= Just 0
+          computeCenteredWindowPos (MonitorRect 0 0 0 1920 1080) 1280 720 @?= (320, 180)
+          defaultGraphicsOptionsConfig.gocWindowMode @?= "borderless"
+          defaultGraphicsOptionsConfig.gocExposure @?= 0.90
+          defaultGraphicsOptionsConfig.gocEnableOutline @?= False
+          defaultGraphicsOptionsConfig.gocLutPreset @?= "neutral"
+          let tmpBase = "tmp/test_asset_layer_override"
+              engDir = tmpBase </> "engine"
+              gameDir = tmpBase </> "game"
+          createDirectoryIfMissing True (engDir </> "assets")
+          createDirectoryIfMissing True (gameDir </> "assets")
+          BS.writeFile
+            (engDir </> "asset_layer.json")
+            "{\"schema_version\":1,\"layer_id\":\"eng\",\"kind\":\"engine\",\"mounts\":[{\"prefix\":\"assets\",\"dir\":\"assets\"}],\"parents\":[],\"allowed_overrides\":[]}"
+          BS.writeFile
+            (gameDir </> "asset_layer.json")
+            "{\"schema_version\":1,\"layer_id\":\"game\",\"kind\":\"game\",\"mounts\":[{\"prefix\":\"assets\",\"dir\":\"assets\"}],\"parents\":[\"../engine\"],\"allowed_overrides\":[\"assets/test.matinst\"]}"
+          BS.writeFile (engDir </> "assets" </> "test.matinst") "{\"owner\":\"engine\"}"
+          BS.writeFile (gameDir </> "assets" </> "test.matinst") "{\"owner\":\"game\"}"
+          eVfs <- openProjectVfs gameDir
+          case eVfs of
+            Left err -> removeDirectoryRecursive tmpBase >> assertFailure (show err)
+            Right (vfs, _) -> do
+              got <- vfs.vioReadBytes "assets/test.matinst"
+              removeDirectoryRecursive tmpBase
+              got @?= Right "{\"owner\":\"game\"}"
       ]

@@ -197,8 +197,8 @@ recordPostFxUltraChain cmd r sunUv jitterNdc opts = do
     [ fw dwF
     , fw dhF
     , fw 0.18
-    , fw 0.45
-    , fw 1.35
+    , fw 0.55
+    , fw 1.45
     , fw 0.28
     , fw (if opts.uroEnableAutoExposure then 1.0 else 0.0)
     , 0
@@ -242,8 +242,8 @@ recordPostFxUltraChain cmd r sunUv jitterNdc opts = do
     , fw invIw
     , fw invIh
     , fw 0.0
-    , fw (opts.uroDofIntensity * 58.0)
-    , fw 4.5
+    , fw (opts.uroDofIntensity * 18.0)
+    , fw 2.5
     , fw (if opts.uroEnableDepthOfField then 1.0 else 0.0)
     ]
     iw

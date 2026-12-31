@@ -5,6 +5,8 @@
 module Ubx.Render.Vk.Swapchain
   ( VkWindowedRenderer (..)
   , createWindowedRenderer
+  , createWindowedRendererWithMode
+  , toggleWindowBorderless
   , attachWindowedMeshCache
   , renderWindowedFrame
   , renderWindowedFrameWithRg
@@ -80,13 +82,50 @@ createWindowedRenderer ::
   ShaderBinaryPair ->
   LoadedMeshData ->
   IO (Either Text VkWindowedRenderer)
-createWindowedRenderer cfg shaders mesh = do
+createWindowedRenderer cfg = createWindowedRendererWithMode cfg "borderless" Nothing
+
+createWindowedRendererWithMode ::
+  RendererConfig ->
+  Text ->
+  Maybe Int ->
+  ShaderBinaryPair ->
+  LoadedMeshData ->
+  IO (Either Text VkWindowedRenderer)
+createWindowedRendererWithMode cfg modeStr mMonIdx shaders mesh = do
   SDL.initialize [SDL.InitVideo]
-  let winCfg =
+  displays <- SDL.getDisplays
+  let pickDisp [] = Nothing
+      pickDisp ds@(d0 : _) = case mMonIdx of
+        Just idx | idx >= 0 && idx < length ds -> Just (ds !! idx)
+        _ ->
+          let orig = [d | d <- ds, let SDL.P (SDL.V2 x y) = SDL.displayBoundsPosition d, x == 0 && y == 0]
+           in case orig of
+                (d : _) -> Just d
+                [] -> Just d0
+      mDisp = pickDisp displays
+      (pos, sz) = case mDisp of
+        Just d ->
+          let SDL.P (SDL.V2 dx dy) = SDL.displayBoundsPosition d
+              SDL.V2 dw dh = SDL.displayBoundsSize d
+           in (SDL.Absolute (SDL.P (SDL.V2 dx dy)), SDL.V2 dw dh)
+        Nothing -> (SDL.Wherever, SDL.V2 (fromIntegral cfg.rcWidth) (fromIntegral cfg.rcHeight))
+      isBorderless = modeStr /= "windowed" && modeStr /= "exclusive"
+      isExclusive = modeStr == "exclusive"
+      winMode
+        | isExclusive = SDL.Fullscreen
+        | isBorderless = SDL.FullscreenDesktop
+        | otherwise = SDL.Windowed
+      winCfg =
         SDL.defaultWindow
-          { SDL.windowInitialSize = SDL.V2 (fromIntegral cfg.rcWidth) (fromIntegral cfg.rcHeight)
+          { SDL.windowInitialSize =
+              if isBorderless || isExclusive
+                then sz
+                else SDL.V2 (fromIntegral cfg.rcWidth) (fromIntegral cfg.rcHeight)
+          , SDL.windowPosition = pos
+          , SDL.windowBorder = not isBorderless
+          , SDL.windowMode = winMode
           , SDL.windowGraphicsContext = SDL.VulkanContext
-          , SDL.windowResizable = False
+          , SDL.windowResizable = True
           }
   win <- SDL.createWindow cfg.rcAppName winCfg
   extPtrs <- SdlVk.vkGetInstanceExtensions win
@@ -187,6 +226,18 @@ createWindowedRenderer cfg shaders mesh = do
           rendDone
           fence
           mcRef
+
+toggleWindowBorderless :: SDL.Window -> Bool -> IO Bool
+toggleWindowBorderless win currentlyBorderless =
+  if currentlyBorderless
+    then do
+      SDL.setWindowMode win SDL.Windowed
+      SDL.windowBordered win SDL.$= True
+      pure False
+    else do
+      SDL.windowBordered win SDL.$= False
+      SDL.setWindowMode win SDL.FullscreenDesktop
+      pure True
 
 uploadListBuf :: VS.Storable a => VkContext -> [a] -> Vk.BufferUsageFlags -> IO GpuBuffer
 uploadListBuf ctx xs usage = do

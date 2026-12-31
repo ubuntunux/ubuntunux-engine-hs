@@ -32,6 +32,7 @@ library
     Ubx.Runtime.Audio
     Ubx.Runtime.AudioDevice
     Ubx.Runtime.ConsoleOverlay
+    Ubx.Runtime.Display
     Ubx.Runtime.FourLane
     Ubx.Runtime.InputDevices
     Ubx.Runtime.LayerVfs

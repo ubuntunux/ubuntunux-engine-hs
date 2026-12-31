@@ -28,12 +28,13 @@ import Ubx.Render.Passes.AovInspector
   , AovViewType (..)
   , defaultAovInspectConfig
   )
-import Ubx.Render.UltraOptions (DebugAovTarget (..))
+import Ubx.Render.UltraOptions (DebugAovTarget (..), UltraRenderOptions (..))
 import Ubx.Render.UltraShowcase (ShowcaseDrawItem (..), ShowcaseFrameInputs (..))
 import Ubx.Render.Vk.AovPass (recordAovLiveView)
 import Ubx.Render.Vk.Arena (GeometryArena (..), MeshArenaSlice (..))
 import Ubx.Render.Vk.Bindless (GBufferPushConstants (..), GlobalBindlessTable (..))
-import Ubx.Render.Vk.ComputeStage (dispatchComputeGroups, dispatchComputeWords)
+import Ubx.Render.Vk.CelestialAssets (defaultCelestialEnvPc)
+import Ubx.Render.Vk.ComputeStage (ComputeStage (..), dispatchComputeGroups, dispatchComputeWords)
 import Ubx.Render.Vk.DeferredSetup (barrierColor2)
 import Ubx.Render.Vk.FullGfxHandles (FullGfxHandles (..))
 import Ubx.Render.Vk.FullGfxTypes (GpuImageMipChain (..))
@@ -209,7 +210,7 @@ recordGiAndClusterCull cmd h fi = do
   mapM_
     (\img -> barrierColor2 cmd img.giImage Vk.IMAGE_LAYOUT_UNDEFINED Vk.IMAGE_LAYOUT_GENERAL wr comp)
     [h.fghGtaoImg, h.fghSsrImg, h.fghSsgiImg]
-  dispatchComputeWords cmd h.fghGtaoStage (scr <> [fw 2.4, fw 2.2, fw 0.03, fiF]) w ht
+  dispatchComputeWords cmd h.fghGtaoStage (scr <> [fw 2.8, fw 3.0, fw 0.03, fiF]) w ht
   dispatchComputeWords cmd h.fghSsrStage (scr <> [fw 18.0, fw 0.55, fw 0.45, fw 1.0]) w ht
   dispatchComputeWords cmd h.fghSsgiStage (scr <> [fw 4.5, fw 1.35, fw 0.65, fiF]) w ht
   mapM_
@@ -278,7 +279,7 @@ recordFroxelFogUltra cmd h = do
     rd
     comp
   barrierColor2 cmd h.fghFroxelInt.gi3Image Vk.IMAGE_LAYOUT_UNDEFINED Vk.IMAGE_LAYOUT_GENERAL wr comp
-  dispatchComputeWords cmd h.fghFroxelIntStage [fw 110.0, fw 1.15, 0, 0] 80 45
+  dispatchComputeWords cmd h.fghFroxelIntStage [fw 160.0, fw 1.15, 1, 0] 80 45
   barrierColor2
     cmd
     h.fghFroxelInt.gi3Image
@@ -307,11 +308,19 @@ recordDeferredLightingUltra cmd h = do
     comp
 
 recordAtmoAndTranslucent ::
-  Vk.CommandBuffer -> FullGfxHandles -> Word32 -> [ShowcaseDrawItem] -> IO ()
-recordAtmoAndTranslucent cmd h stdCount otherDraws = do
+  Vk.CommandBuffer -> FullGfxHandles -> ShowcaseFrameInputs -> Word32 -> [ShowcaseDrawItem] -> IO ()
+recordAtmoAndTranslucent cmd h fi stdCount otherDraws = do
   let comp = Vk13.PIPELINE_STAGE_2_COMPUTE_SHADER_BIT
       hi = h.fghPostFx.pfrHdrInternal
       ext = Vk.Extent2D h.fghIntW h.fghIntH
+      opts = fi.sfiOptions
+      covOv = if opts.uroEnableClouds then opts.uroCloudCoverage else 0.0
+      totality =
+        if opts.uroEclipseProgress <= 1.5
+          then max 0.0 (min 1.0 (1.0 - abs opts.uroEclipseProgress / 0.35))
+          else 0.0
+      celPc =
+        defaultCelestialEnvPc opts.uroMoonPhase opts.uroEclipseProgress totality covOv opts.uroRainIntensity
   mipBarrier
     cmd
     hi.gimcImage
@@ -322,7 +331,23 @@ recordAtmoAndTranslucent cmd h stdCount otherDraws = do
     Vk13.ACCESS_2_SHADER_READ_BIT
     comp
     Vk13.ACCESS_2_SHADER_WRITE_BIT
-  dispatchComputeWords cmd h.fghAtmoCompStage [] h.fghIntW h.fghIntH
+  Vk.cmdBindPipeline cmd Vk.PIPELINE_BIND_POINT_COMPUTE h.fghAtmoCompStage.csPipeline
+  Vk.cmdBindDescriptorSets
+    cmd
+    Vk.PIPELINE_BIND_POINT_COMPUTE
+    h.fghAtmoCompStage.csPipeLayout
+    0
+    (V.singleton h.fghAtmoCompStage.csDescSet)
+    V.empty
+  with celPc $ \ptr ->
+    Vk.cmdPushConstants
+      cmd
+      h.fghAtmoCompStage.csPipeLayout
+      Vk.SHADER_STAGE_COMPUTE_BIT
+      0
+      64
+      (castPtr ptr)
+  Vk.cmdDispatch cmd ((h.fghIntW + 7) `div` 8) ((h.fghIntH + 7) `div` 8) 1
   recordCopyHdrOpaque cmd h.fghPostFx
   depthBarrier
     cmd

@@ -12,16 +12,19 @@ module Ubx.Render.Vk.FullGfxHandles
 where
 
 import Control.Monad (when)
+import Data.IORef (IORef)
 import Data.Map.Strict (Map)
 import Data.Text (Text)
 import Data.Text qualified as T
 import Data.Word (Word32)
+import Ubx.Render.Passes.UiOverlay (HudTextLabel)
 import Ubx.Render.Shaders (loadOrCookShaderSource)
 import Ubx.Render.Types (ShaderBinaryPair (..))
 import Ubx.Render.UltraShowcase (ShowcaseMeshKind)
 import Ubx.Render.Vk.AovPass (AovInspectorPass, destroyAovInspectorPass)
 import Ubx.Render.Vk.Arena (GeometryArena, MeshArenaSlice, destroyGeometryArena)
 import Ubx.Render.Vk.Bindless (GlobalBindlessTable, destroyGlobalBindlessTable)
+import Ubx.Render.Vk.CelestialAssets (CelestialGpuAssets, destroyCelestialGpuAssets)
 import Ubx.Render.Vk.ComputeStage (ComputeStage, destroyComputeStage)
 import Ubx.Render.Vk.Context (VkContext (..), destroyVkContext)
 import Ubx.Render.Vk.FullGfxTypes (GpuImageMipChain)
@@ -34,6 +37,7 @@ import Ubx.Render.Vk.PostFxSetup (PostFxResources, destroyImage2DMips, destroyPo
 import Ubx.Render.Vk.Resources (GpuBuffer, GpuImage, destroyBuffer, destroyImage)
 import Ubx.Render.Vk.ShadowAtlasPass (ShadowAtlasResources, destroyShadowAtlasResources)
 import Ubx.Render.Vk.TranslucentPipe (ForwardTranslucentPipe, destroyForwardTranslucentPipe)
+import Ubx.Render.Vk.UiComponentPipe (StyledUiQuadGpu, UiComponentPipe, destroyUiComponentPipe)
 import Ubx.Render.Vk.VolumeImage (GpuImage3D, destroyImage3D)
 import Vulkan.Core10 qualified as Vk
 import Vulkan.Zero (zero)
@@ -111,6 +115,9 @@ data FullGfxHandles = FullGfxHandles
   , fghStylizedFxPipe :: !ForwardTranslucentPipe
   , fghPostFx :: !PostFxResources
   , fghParticlesOverlay :: !ParticlesOverlayResources
+  , fghUiComp :: !UiComponentPipe
+  , fghUiPending :: !(IORef ([StyledUiQuadGpu], [HudTextLabel]))
+  , fghCelestial :: !CelestialGpuAssets
   , fghAov :: !AovInspectorPass
   , fghQueryPool :: !Vk.QueryPool
   }
@@ -169,6 +176,8 @@ destroyFullGfxHandles h = do
   Vk.deviceWaitIdle dev
   Vk.destroyQueryPool dev h.fghQueryPool Nothing
   destroyAovInspectorPass h.fghAov
+  destroyUiComponentPipe ctx h.fghUiComp
+  destroyCelestialGpuAssets ctx h.fghCelestial
   destroyParticlesOverlayResources ctx h.fghParticlesOverlay
   destroyPostFxResources ctx h.fghPostFx
   destroyForwardTranslucentPipe dev h.fghStylizedFxPipe

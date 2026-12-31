@@ -54,6 +54,7 @@ library
     Ubx.Sim.Kits.StatModifier
     Ubx.Sim.Kits.TacticalAi
     Ubx.Sim.Kits.UiCore
+    Ubx.Sim.Kits.UiWidgets
   build-depends:
     aeson >= 2.1,
     base >= 4.18 && < 5,

@@ -115,14 +115,26 @@ loadGraphicsShaderPair baseName mSpirvDir projectRoot = do
   eDir <- ensureCookedSuiteDir mSpirvDir projectRoot
   case eDir of
     Left err -> pure (Left err)
-    Right (label, dir) -> loadGraphicsPairFromDir baseName label dir
+    Right (label, dir) -> do
+      res <- loadGraphicsPairFromDir baseName label dir
+      case res of
+        Right pair -> pure (Right pair)
+        Left _ -> do
+          subRes <- loadGraphicsPairFromDir baseName label (dir </> "full_gfx")
+          pure (either (const res) Right subRes)
 
 loadComputeShader :: Text -> Maybe FilePath -> FilePath -> IO (Either Text (ByteString, Text))
 loadComputeShader baseName mSpirvDir projectRoot = do
   eDir <- ensureCookedSuiteDir mSpirvDir projectRoot
   case eDir of
     Left err -> pure (Left err)
-    Right (_, dir) -> loadComputeFromDir baseName dir
+    Right (_, dir) -> do
+      res <- loadComputeFromDir baseName dir
+      case res of
+        Right comp -> pure (Right comp)
+        Left _ -> do
+          subRes <- loadComputeFromDir baseName (dir </> "full_gfx")
+          pure (either (const res) Right subRes)
 
 -- | Search `--spirv-dir` -> `tmp/latest/cooked_shaders` -> invoke `forge_cli cook-shd`.
 loadStaticPbrShaders :: Maybe FilePath -> FilePath -> IO (Either Text ShaderBinaryPair)

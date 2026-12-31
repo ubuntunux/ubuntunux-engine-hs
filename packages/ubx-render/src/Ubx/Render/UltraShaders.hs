@@ -70,6 +70,7 @@ data UltraShaderBundle = UltraShaderBundle
   , usbSprite2d :: !ShaderBinaryPair
   , usbDebugWire :: !ShaderBinaryPair
   , usbPresentSrgb :: !ShaderBinaryPair
+  , usbUiComponent :: !ShaderBinaryPair
   , usbAovInspector :: !ByteString
   , usbShaderSource :: !Text
   , usbSpirvDir :: !(Maybe FilePath)
@@ -177,6 +178,7 @@ loadUltraShaderBundle mSpirv root = do
   pSprite <- loadPair mSpirv root "sprite_2d" "slang/passes/sprite_2d.slang"
   pWire <- loadPair mSpirv root "debug_wire" "slang/passes/debug_wire.slang"
   pPres <- loadPair mSpirv root "present_srgb" "slang/passes/present_srgb.slang"
+  pUi <- loadPair mSpirv root "ui_component" "slang/passes/ui_component.slang"
   pure $ do
     (_, b7b) <- e7b
     (_, b7c) <- e7c
@@ -211,6 +213,7 @@ loadUltraShaderBundle mSpirv root = do
     (spP, pc27) <- pSprite
     (dwP, pc28) <- pWire
     (prP, pc29) <- pPres
+    (uiP, pc30) <- pUi
     let pcs =
           [ pc0
           , pc1
@@ -242,6 +245,7 @@ loadUltraShaderBundle mSpirv root = do
           , pc27
           , pc28
           , pc29
+          , pc30
           ]
         maxPc = maximum pcs
         bundle =
@@ -278,7 +282,8 @@ loadUltraShaderBundle mSpirv root = do
             spP
             dwP
             prP
+            uiP
             aov
             shaderSrc
             mSpirv
-    Right (UltraShaderReport 37 maxPc [], bundle)
+    Right (UltraShaderReport 39 maxPc [], bundle)

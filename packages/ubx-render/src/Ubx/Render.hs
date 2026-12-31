@@ -5,6 +5,7 @@ module Ubx.Render
   , module Ubx.Render.Filmstrip
   , module Ubx.Render.Font
   , module Ubx.Render.LookDevPostFx
+  , module Ubx.Render.MaterialInstance
   , module Ubx.Render.MeshAssets
   , module Ubx.Render.Passes.AovInspector
   , module Ubx.Render.Passes.DebugWire
@@ -24,6 +25,8 @@ module Ubx.Render
   , module Ubx.Render.RenderGraph
   , module Ubx.Render.Skinning
   , module Ubx.Render.SpriteFlipbook
+  , module Ubx.Render.StoneAgeConstants
+  , module Ubx.Render.TextureBinary
   , module Ubx.Render.Turnaround
   , module Ubx.Render.UltraShaders
   , module Ubx.Render.UltraShowcase
@@ -33,6 +36,7 @@ module Ubx.Render
   , module Ubx.Render.Vk.AovPass
   , module Ubx.Render.Vk.Arena
   , module Ubx.Render.Vk.Bindless
+  , module Ubx.Render.Vk.CelestialAssets
   , module Ubx.Render.Vk.ComputeStage
   , module Ubx.Render.Vk.Context
   , module Ubx.Render.Vk.CubeImage
@@ -59,6 +63,7 @@ module Ubx.Render
   , readbackVolumeSliceRgba8
   , decodeRgba16fToSrgbRgba8
   , module Ubx.Render.Vk.Offscreen
+  , module Ubx.Render.Vk.UiComponentPipe
   )
 where
 
@@ -66,6 +71,7 @@ import Ubx.Render.Capture
 import Ubx.Render.Filmstrip
 import Ubx.Render.Font
 import Ubx.Render.LookDevPostFx
+import Ubx.Render.MaterialInstance
 import Ubx.Render.MeshAssets
 import Ubx.Render.Passes.AovInspector
 import Ubx.Render.Passes.DebugWire
@@ -86,6 +92,8 @@ import Ubx.Render.RenderGraph
 import Ubx.Render.Shaders
 import Ubx.Render.Skinning
 import Ubx.Render.SpriteFlipbook
+import Ubx.Render.StoneAgeConstants
+import Ubx.Render.TextureBinary
 import Ubx.Render.Turnaround
 import Ubx.Render.Types
 import Ubx.Render.UltraShaders
@@ -96,6 +104,7 @@ import Ubx.Render.Vk.AovImages
 import Ubx.Render.Vk.AovPass
 import Ubx.Render.Vk.Arena
 import Ubx.Render.Vk.Bindless
+import Ubx.Render.Vk.CelestialAssets
 import Ubx.Render.Vk.ComputeStage
 import Ubx.Render.Vk.Context
 import Ubx.Render.Vk.CubeImage
@@ -117,4 +126,5 @@ import Ubx.Render.Vk.Resources
 import Ubx.Render.Vk.RgExecutor
 import Ubx.Render.Vk.SkinnedPipeline
 import Ubx.Render.Vk.Transfer
+import Ubx.Render.Vk.UiComponentPipe
 import Ubx.Render.Vk.VolumeImage

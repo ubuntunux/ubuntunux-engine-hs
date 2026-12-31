@@ -21,6 +21,7 @@ module Ubx.Sim.Kits
   , module Ubx.Sim.Kits.PlaytestEval
   , module Ubx.Sim.Kits.L10n
   , module Ubx.Sim.Kits.UiCore
+  , module Ubx.Sim.Kits.UiWidgets
   )
 where
 
@@ -46,3 +47,4 @@ import Ubx.Sim.Kits.SpawnDirector
 import Ubx.Sim.Kits.StatModifier
 import Ubx.Sim.Kits.TacticalAi
 import Ubx.Sim.Kits.UiCore
+import Ubx.Sim.Kits.UiWidgets

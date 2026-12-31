@@ -138,7 +138,7 @@ createShadowAtlasResources ctx bindlessDsl shaders = do
           , Vk.frontFace = Vk.FRONT_FACE_CLOCKWISE
           , Vk.depthBiasEnable = True
           , Vk.depthBiasConstantFactor = -1.25
-          , Vk.depthBiasSlopeFactor = -1.75
+          , Vk.depthBiasSlopeFactor = -2.5
           , Vk.lineWidth = 1.0
           }
       ms :: Vk.PipelineMultisampleStateCreateInfo '[]

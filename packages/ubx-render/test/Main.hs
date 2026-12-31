@@ -1,5 +1,7 @@
 module Main (main) where
 
+import Control.Monad (when)
+import Data.Aeson (eitherDecodeStrict')
 import Data.Bits ((.|.))
 import Data.ByteString qualified as BS
 import Data.Set qualified as Set
@@ -7,6 +9,7 @@ import Data.Vector.Storable qualified as VS
 import Data.Vector.Unboxed qualified as VU
 import Data.Word (Word8)
 import Foreign.Storable (sizeOf)
+import System.Directory (doesFileExist)
 import Test.Tasty
 import Test.Tasty.HUnit
 import Ubx.Core.Math (Aabb (..), Transform (..), Vec3 (..), Vec4 (..), v3Zero)
@@ -312,4 +315,46 @@ main =
           length rVerts @?= 12
           length phase9bRenderGraphPasses @?= 3
           fst (particlesFxFlipbookFrame 0.0 defaultParticlesFxConfig) @?= 0
+      , testCase "StoneAge parity: DX10 DDS, MaterialInstance, Font LUT, CelestialEnvPc" $ do
+          sizeOf (undefined :: CelestialEnvPc) @?= 64
+          let lut = stoneagePerceptualAlphaLut 0.90 0.45
+          VS.length lut @?= 256
+          assertBool "lut monotonic ends" (VS.head lut == 0 && VS.last lut == 255)
+          case eitherDecodeStrict'
+            ( "{\"font_name\":\"Pretendard\",\"atlas_width\":2048,\"atlas_height\":2048,\"pixel_height\":24,\"glyph_count\":128}" ::
+                BS.ByteString
+            ) of
+            Right (meta :: ExtractedFontMeta) -> do
+              meta.efmAtlasWidth @?= 2048
+              meta.efmGlyphCount @?= 128
+            Left err -> assertFailure err
+          case parseMaterialInstanceJson
+            "{\"parameters\":{\"_MainTex\":\"albedo.dds\",\"baseColor\":[0.8,0.6,0.4,1.0],\"_Glossiness\":0.75,\"_Metallic\":0.2}}" of
+            Right mi -> do
+              mi.pmiAlbedoTex @?= Just "albedo.dds"
+              assertBool "roughness converted" (abs (mi.pmiRoughness - 0.25) < 1e-4)
+              let (bc, _, _, _, _, _) = toMaterialTuple mi
+              assertBool "baseColor preserved" (abs (bc.v4x - 0.8) < 1e-4)
+            Left err -> assertFailure (show err)
+          let cloudPath = "../../assets/textures/precomputed_atmosphere/cloud_3d.dds"
+              noisePath = "../../assets/textures/precomputed_atmosphere/noise_3d.dds"
+              scatPath = "../../assets/textures/precomputed_atmosphere/scattering.dds"
+          hasCloud <- doesFileExist cloudPath
+          hasNoise <- doesFileExist noisePath
+          hasScat <- doesFileExist scatPath
+          when (hasCloud && hasNoise && hasScat) $ do
+            cb <- BS.readFile cloudPath
+            nb <- BS.readFile noisePath
+            sb <- BS.readFile scatPath
+            case (decodeDdsBytes cb, decodeDdsBytes nb, decodeDdsBytes sb) of
+              (Right cd, Right nd, Right sd) -> do
+                assertBool "cloud is 3D" cd.ddIs3D
+                assertBool
+                  "scattering is 3D 256x128x32"
+                  (sd.ddIs3D && sd.ddWidth == 256 && sd.ddHeight == 128 && sd.ddDepth == 32)
+                case packCloudAndNoise3dRgba8 cd (Just nd) of
+                  Right packed ->
+                    BS.length packed @?= fromIntegral (cd.ddWidth * cd.ddHeight * cd.ddDepth * 4)
+                  Left err -> assertFailure (show err)
+              _ -> assertFailure "failed to decode converted DX10 atmosphere DDS files"
       ]

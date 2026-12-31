@@ -9,6 +9,7 @@ module Ubx.Runtime
   , module Ubx.Runtime.Audio
   , module Ubx.Runtime.AudioDevice
   , module Ubx.Runtime.ConsoleOverlay
+  , module Ubx.Runtime.Display
   , module Ubx.Runtime.InputDevices
   , module Ubx.Runtime.Persistence
   , module Ubx.Runtime.PipelinedRunner
@@ -26,6 +27,7 @@ where
 import Ubx.Runtime.Audio
 import Ubx.Runtime.AudioDevice
 import Ubx.Runtime.ConsoleOverlay
+import Ubx.Runtime.Display
 import Ubx.Runtime.FourLane
 import Ubx.Runtime.InputDevices
 import Ubx.Runtime.LayerVfs

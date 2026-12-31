@@ -12,6 +12,7 @@ where
 
 import Control.Monad (forM_)
 import Data.Bits ((.|.))
+import Data.IORef (newIORef)
 import Data.Vector qualified as V
 import Data.Word (Word32)
 import Ubx.Render.MeshAssets (LoadedMeshData)
@@ -26,6 +27,7 @@ import Ubx.Render.Vk.Bindless
   , createGlobalBindlessTable
   , registerBindlessTexture
   )
+import Ubx.Render.Vk.CelestialAssets (CelestialGpuAssets (..), loadCelestialGpuAssets)
 import Ubx.Render.Vk.ComputeStage
   ( ComputeStage (..)
   , createComputeStage
@@ -66,6 +68,7 @@ import Ubx.Render.Vk.Resources (GpuBuffer (..), GpuImage (..), createBuffer, cre
 import Ubx.Render.Vk.ShadowAtlasPass (ShadowAtlasResources (..), createShadowAtlasResources)
 import Ubx.Render.Vk.Transfer (cmdImageBarrier2Ex)
 import Ubx.Render.Vk.TranslucentPipe (createForwardTranslucentPipe)
+import Ubx.Render.Vk.UiComponentPipe (createUiComponentPipe)
 import Ubx.Render.Vk.VolumeImage (GpuImage3D (..), createImage3D)
 import Vulkan.Core10 qualified as Vk
 import Vulkan.Core13 qualified as Vk13
@@ -382,25 +385,36 @@ createFullGfxHandlesWithTerrain ctx ownsCtx projectRoot dispW dispH rawScale pre
   writeCsStorageImg dev froxIntSt.csDescSet 1 froxInt.gi3View
 
   postFx <- createPostFxResources ctx intW intH dispW dispH gbuf sh
+  celestial <- loadCelestialGpuAssets ctx projectRoot
   skyUbo <- createBuffer ctx 144 Vk.BUFFER_USAGE_UNIFORM_BUFFER_BIT hv
   atmoCompSt <-
     createComputeStage
       dev
       pool
-      ([(0, tUbo)] <> [(i, tSmp) | i <- [1 .. 7 :: Word32]] <> [(8, tImg), (9, tSmp)])
-      0
+      ( [(0, tUbo)]
+          <> [(i, tSmp) | i <- [1 .. 7 :: Word32]]
+          <> [(8, tImg)]
+          <> [(i, tSmp) | i <- [9 .. 12 :: Word32]]
+      )
+      64
       sh.usbAtmoUltraComposite
       "main"
+  let transView = maybe atmoTrans.giView (.giView) celestial.cgaTransmittance
+      irrView = maybe atmoIrr.giView (.giView) celestial.cgaIrradiance
+      scatView = maybe atmoScat.gi3View (.gi3View) celestial.cgaScattering
   writeCsUbo dev atmoCompSt.csDescSet 0 skyUbo.gbBuffer
-  writeCsSampled dev atmoCompSt.csDescSet 1 linSmp atmoTrans.giView
-  writeCsSampled dev atmoCompSt.csDescSet 2 linSmp atmoIrr.giView
-  writeCsSampled dev atmoCompSt.csDescSet 3 linSmp atmoScat.gi3View
+  writeCsSampled dev atmoCompSt.csDescSet 1 linSmp transView
+  writeCsSampled dev atmoCompSt.csDescSet 2 linSmp irrView
+  writeCsSampled dev atmoCompSt.csDescSet 3 linSmp scatView
   writeCsSampled dev atmoCompSt.csDescSet 4 linSmp froxInt.gi3View
   writeCsSampled dev atmoCompSt.csDescSet 5 nearSmp gbuf.gbtDepth.giView
   writeCsSampled dev atmoCompSt.csDescSet 6 nearSmp litImg.giView
   writeCsSampled dev atmoCompSt.csDescSet 7 nearSmp gbuf.gbtRt2Normal.giView
   writeCsStorageImg dev atmoCompSt.csDescSet 8 (hdrMip0View postFx.pfrHdrInternal)
   writeCsSampled dev atmoCompSt.csDescSet 9 linSmp atmoMulti.giView
+  writeCsSampled dev atmoCompSt.csDescSet 10 repSmp celestial.cgaCloud3d.gi3View
+  writeCsSampled dev atmoCompSt.csDescSet 11 linSmp celestial.cgaMoon.giView
+  writeCsSampled dev atmoCompSt.csDescSet 12 repSmp celestial.cgaMilkyWay.giView
 
   let wBinds =
         V.fromList
@@ -454,6 +468,8 @@ createFullGfxHandlesWithTerrain ctx ownsCtx projectRoot dispW dispH rawScale pre
   wPipe <- createForwardTranslucentPipe dev [bindless.gbtSetLayout, wDsl] sh.usbWaterUltra False
   fxPipe <- createForwardTranslucentPipe dev [bindless.gbtSetLayout] sh.usbP7d.p7dStylizedFx True
   partOv <- createParticlesOverlayResources ctx dispW dispH presentFmt postFx.pfrLdrFinal.giView sh
+  uiComp <- createUiComponentPipe ctx sh.usbUiComponent dispW dispH
+  uiPending <- newIORef ([], [])
   aov <- createAovInspectorPass ctx sh.usbAovInspector dispW dispH
   qp <-
     Vk.createQueryPool dev (zero {Vk.queryType = Vk.QUERY_TYPE_TIMESTAMP, Vk.queryCount = 16}) Nothing
@@ -556,5 +572,8 @@ createFullGfxHandlesWithTerrain ctx ownsCtx projectRoot dispW dispH rawScale pre
       fxPipe
       postFx
       partOv
+      uiComp
+      uiPending
+      celestial
       aov
       qp

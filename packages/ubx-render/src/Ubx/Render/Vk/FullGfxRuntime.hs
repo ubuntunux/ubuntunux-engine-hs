@@ -40,6 +40,7 @@ import Ubx.Render.Capture (encodeRgba8Png)
 import Ubx.Render.MeshAssets (LoadedMeshData)
 import Ubx.Render.Passes.DeferredLight (DeferredDecalGpu, LightDataGpu)
 import Ubx.Render.Passes.ShadowCsm (buildTexelSnappedCsmCascades)
+import Ubx.Render.Passes.UiOverlay (HudTextLabel)
 import Ubx.Render.Types (RendererConfig (..), ValidationCounters)
 import Ubx.Render.UltraOptions (UltraRenderOptions (..))
 import Ubx.Render.UltraShaders (UltraShaderBundle)
@@ -81,6 +82,7 @@ import Ubx.Render.Vk.ParticlesOverlayPass
   )
 import Ubx.Render.Vk.PostFxSetup (PostFxResources (..), resetPostFxExposure, uploadColorGradeLut32)
 import Ubx.Render.Vk.Resources (GpuBuffer (..))
+import Ubx.Render.Vk.UiComponentPipe (StyledUiQuadGpu)
 import Vulkan.CStruct.Extends (SomeStruct (..))
 import Vulkan.Core10 qualified as Vk
 import Vulkan.Zero (zero)
@@ -100,12 +102,14 @@ data FullGraphicsFrameExtras = FullGraphicsFrameExtras
   , fgfeExtraLights :: ![LightDataGpu]
   , fgfeExtraHudLines :: ![Text]
   , fgfeExtraWireSegments :: ![(Vec3, Vec3, Vec4)]
+  , fgfeStyledUiQuads :: ![StyledUiQuadGpu]
+  , fgfeUiTextLabels :: ![HudTextLabel]
   }
   deriving stock (Eq, Show)
 
 emptyFullGraphicsFrameExtras :: FullGraphicsFrameExtras
 emptyFullGraphicsFrameExtras =
-  FullGraphicsFrameExtras Nothing Nothing Nothing Nothing [] [] [] []
+  FullGraphicsFrameExtras Nothing Nothing Nothing Nothing [] [] [] [] [] []
 
 applyFullGfxFrameExtras ::
   FullGraphicsRuntime ->
@@ -115,6 +119,7 @@ applyFullGfxFrameExtras ::
 applyFullGfxFrameExtras rt ex fi = do
   mapM_ (uploadFullGfxParticles rt) ex.fgfeParticles
   mapM_ (uploadFullGfxRibbonVerts rt) ex.fgfeRibbonVerts
+  writeIORef rt.fgrHandles.fghUiPending (ex.fgfeStyledUiQuads, ex.fgfeUiTextLabels)
   pure
     fi
       { sfiCurrBones = fromMaybe fi.sfiCurrBones ex.fgfeCurrBones
