@@ -355,4 +355,8 @@ main =
               got <- vfs.vioReadBytes "assets/test.matinst"
               removeDirectoryRecursive tmpBase
               got @?= Right "{\"owner\":\"game\"}"
+      , testCase "filterOsInputEvents drops OS events only when ignore flag is True" $ do
+          let evs = [EvKey KeyJ True, EvTextChar 'w', EvFocusChanged False]
+          filterOsInputEvents True evs @?= []
+          filterOsInputEvents False evs @?= evs
       ]

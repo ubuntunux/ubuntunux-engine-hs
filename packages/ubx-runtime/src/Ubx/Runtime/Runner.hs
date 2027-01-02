@@ -4,12 +4,14 @@
 #ifdef UBX_NATIVE_DEVICES
 module Ubx.Runtime.Runner
   ( runRuntimeAppHeadless
+  , filterOsInputEvents
   , sdlEventToRuntimeInputs
   )
 where
 #else
 module Ubx.Runtime.Runner
   ( runRuntimeAppHeadless
+  , filterOsInputEvents
   )
 where
 #endif
@@ -18,6 +20,7 @@ import Control.Monad (foldM)
 import Data.Word (Word64)
 import Ubx.Core.Schema (VirtualAssetIo)
 import Ubx.Runtime.FourLane (HotReloadBridge, readReloadGeneration)
+import Ubx.Runtime.InputDevices (RuntimeInputEvent)
 import Ubx.Runtime.RunnerTypes
   ( RuntimeAppHooks (..)
   , RuntimeLoopConfig (..)
@@ -30,6 +33,10 @@ import Data.Text qualified as T
 import SDL qualified
 import Ubx.Runtime.InputDevices (MouseButtonKind (..), RuntimeInputEvent (..), RuntimeKey (..))
 #endif
+
+filterOsInputEvents :: Bool -> [RuntimeInputEvent] -> [RuntimeInputEvent]
+filterOsInputEvents True _ = []
+filterOsInputEvents False evs = evs
 
 runRuntimeAppHeadless ::
   RuntimeLoopConfig ->
